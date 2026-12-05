@@ -2,7 +2,7 @@
 # Linux hosts only: Docker Desktop's VM hides macvlan containers from the LAN.
 #
 # Turn it on in Run/viking-segmentation/viking-segmentation.run.env (template: the "Own MAC address
-# and IP" block of Viking's deploy/examples/example.viking-segmentation.run.env):
+# and IP" block of Sam2Trainer's deploy/examples/example.viking-segmentation.run.env):
 #   STACK_COMPOSE_OVERLAYS=stacks/viking-segmentation/compose.macvlan.yaml
 #   SEGMENTATION_MACVLAN_PARENT=eno1    wired host NIC on the LAN (`ip -br link`)
 #   SEGMENTATION_LAN_SUBNET, SEGMENTATION_LAN_GATEWAY
