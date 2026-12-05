@@ -16,7 +16,7 @@
                 VIKING_REPO_ROOT_HOST = '/srv/src/Viking'
             }
             Tunnels    = @(                                       # stack.ps1 tunnel -Target compute
-                '8087:127.0.0.1:8087'                             # nornir dashboard UI
+                '8087:127.0.0.1:80'                               # nornir dashboard UI (NORNIR_DASHBOARD_HOST_PORT, default 80)
                 '5678:127.0.0.1:5678'                             # debugpy (NORNIR_DEBUGPY=1)
             )
             CertPush   = $true                                    # `stack.ps1 certs push` (run on web) copies the cert here
