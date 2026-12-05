@@ -83,8 +83,19 @@ function Test-DockerHostCertificate {
         Add-R FAIL "no certificate at $dir (stack.ps1 certs letsencrypt | acme-eab | manual)"
         return , $results.ToArray()
     }
+    # The renewer makes privkey.pem root:<TLS_KEY_GID> 0640 by design, so a deploy user outside that group cannot read
+    # it. That is the intended protection, not a fault: check the certificate alone and say the key pair was not checked.
+    $keyReadable = $true
+    try { [System.IO.File]::OpenRead($key).Dispose() }
+    catch [System.UnauthorizedAccessException] { $keyReadable = $false }
     try {
-        $x = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPemFile($full, $key)
+        if ($keyReadable) {
+            $x = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPemFile($full, $key)
+        }
+        else {
+            $x = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem((Get-Content -LiteralPath $full -Raw))
+            Add-R WARN "privkey.pem is not readable by this user (group-restricted, TLS_KEY_GID); key/certificate match not checked. Run doctor with sudo to check it."
+        }
     }
     catch {
         Add-R FAIL "fullchain.pem/privkey.pem do not load as a matching pair: $($_.Exception.Message)"
