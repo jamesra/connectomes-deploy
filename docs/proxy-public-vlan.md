@@ -33,15 +33,15 @@ In `Run/viking-proxy/viking-proxy.run.env`:
 
 ```
 STACK_COMPOSE_OVERLAYS=stacks/viking-proxy/compose.macvlan.yaml
-PROXY_MACVLAN_PARENT=external.1811
+PROXY_LAN_PARENT=external.1811
 PROXY_LAN_SUBNET=<internal-ip>/27
 PROXY_LAN_GATEWAY=<internal-ip>
 PROXY_LAN_IP=<internal-ip>
-PROXY_MAC_ADDRESS=<MAC>
+PROXY_LAN_MAC=<MAC>
 STACK_HEALTH_EXEC_SERVICE=viking-proxy
 ```
 
-`PROXY_MACVLAN_PARENT` is a host NIC or `<nic>.<vlan id>`; Docker creates the 802.1Q sub-interface when it is
+`PROXY_LAN_PARENT` is a host NIC or `<nic>.<vlan id>`; Docker creates the 802.1Q sub-interface when it is
 missing, so no netplan change is needed.
 
 ## 3. Switch over
@@ -69,7 +69,7 @@ keeps its bridge as the default route and its published ports. In `Run/viking-id
 ```
 STACK_COMPOSE_OVERLAYS=stacks/viking-identity/compose.macvlan.yaml
 IDENTITY_LAN_IP=<internal-ip>
-IDENTITY_MAC_ADDRESS=<MAC>
+IDENTITY_LAN_MAC=<MAC>
 IDENTITY_LAN_NETWORK=viking-proxy_lan
 ```
 

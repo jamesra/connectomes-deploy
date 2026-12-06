@@ -132,7 +132,7 @@ ip -4 -br addr show eno1    # the host's address and prefix, e.g. 10.20.30.15/24
 ip route show default       # the gateway
 ```
 
-On a VLAN, set `SEGMENTATION_MACVLAN_PARENT` to the tagged sub-interface instead of the NIC, for example `eno1.1811` for
+On a VLAN, set `SEGMENTATION_LAN_PARENT` to the tagged sub-interface instead of the NIC, for example `eno1.1811` for
 VLAN 1811. Docker creates it. IT must carry that VLAN tagged on the switch port, and the subnet, gateway and
 DHCP reservation must be the VLAN's. Keep the plain NIC when the port is an access port in that VLAN.
 
@@ -141,20 +141,18 @@ Append to `/srv/docker/Run/viking-segmentation/viking-segmentation.run.env`:
 ```bash
 # Own MAC address and IP (connectomes-deploy docs/segmentation-host.md)
 STACK_COMPOSE_OVERLAYS=stacks/viking-segmentation/compose.macvlan.yaml
-SEGMENTATION_MACVLAN_PARENT=<nic>
+SEGMENTATION_LAN_PARENT=<nic>
 SEGMENTATION_LAN_SUBNET=10.20.30.0/24
 SEGMENTATION_LAN_GATEWAY=10.20.30.1
-SEGMENTATION_MAC_ADDRESS=<MAC>
+SEGMENTATION_LAN_MAC=<MAC>
 SEGMENTATION_LAN_IP=<IP>
-SEGMENTATION_DHCP_HOSTNAME=<the hostname IT registered for the reservation>
-SEGMENTATION_IMAGE=ghcr.io/jamesra/viking-segmentation-server:latest
+SEGMENTATION_LAN_DHCP_HOSTNAME=<the hostname IT registered for the reservation>
+VIKING_SEGMENTATION_IMAGE=ghcr.io/jamesra/viking-segmentation-server:latest
 ```
 
 - Only `segmentation-server` (the default model) starts. Further models are rows of
   `/srv/docker/Run/viking-segmentation/models.json`, added with `stack viking-segmentation model <prefix> <file.pt>`;
   see "More models" below.
-- `SEGMENTATION_IMAGE` works with every Viking checkout. Viking checkouts newer than 2026-10-22 also
-  accept the name `VIKING_SEGMENTATION_IMAGE`.
 - Port settings copied from the old host (`SEGMENTATION_HTTPS_PORT`, ...) no longer apply: nothing is
   published on this host.
 - If the copied file sets `SEGMENTATION_MODEL_HOST` or `SEGMENTATION_CACHE_DIR` to folders that don't
@@ -266,7 +264,7 @@ files with `stack certs manual`. In `letsencrypt` mode a wildcard cannot be vali
 - `published`: host port `port`, reached as `SEGMENTATION_UPSTREAM_HOST:<port>` (default `VIKING_COMPUTE_HOST`).
   The default when the host has no backend network.
 - `macvlan`: its own MAC and IP like the server above. The row sets `mac`, `ip` and `dhcpHostname`; the
-  `SEGMENTATION_MACVLAN_PARENT` / `_LAN_SUBNET` / `_LAN_GATEWAY` settings are shared with the default server.
+  `SEGMENTATION_LAN_PARENT` / `_LAN_SUBNET` / `_LAN_GATEWAY` settings are shared with the default server.
 
 The command writes `Data/viking-segmentation/proxy-models.map` (host name and upstream per row) and
 `cert-names.names` (the host names). Put them in `Data/viking-proxy/models.d/segmentation.map` and

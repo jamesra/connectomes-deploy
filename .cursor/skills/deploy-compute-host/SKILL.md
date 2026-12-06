@@ -91,13 +91,13 @@ The compute host cannot answer HTTP-01. Copy the web host's folder to `/srv/dock
    - MAC from `printf 02; od -An -N5 -tx1 /dev/urandom | tr ' ' ':'`. The overlay requires it even for a static IP.
    - `SEGMENTATION_LAN_SUBNET` is CIDR (`10.x.y.0/27`), never a netmask (`invalid subnet ... no '/'`); gateway and
      IP are plain addresses inside it, on the VLAN's network, not the host's own.
-   - Static IP: `SEGMENTATION_DHCP=0`. Reserved IP: `1` and set `SEGMENTATION_DHCP_HOSTNAME`.
-   - VLAN: `SEGMENTATION_MACVLAN_PARENT=<nic or bond>.<vlan>` (for example `bond0.1811`); Docker creates it. Find the
+   - Static IP: `SEGMENTATION_LAN_DHCP=0`. Reserved IP: `1` and set `SEGMENTATION_LAN_DHCP_HOSTNAME`.
+   - VLAN: `SEGMENTATION_LAN_PARENT=<nic or bond>.<vlan>` (for example `bond0.1811`); Docker creates it. Find the
      parent with `ip -br addr` (a bond that already carries a tagged VLAN is a trunk).
    - After changing the parent or subnet: `stack viking-segmentation down` first (an existing network keeps its
      old parent).
 3. `stack viking-segmentation pull` then `up`. A local build takes ~10 minutes and needs `gRPC_Protos`
-   (`COPY gRPC_Protos/Common ... not found` = submodule missing). Or set `SEGMENTATION_IMAGE` to a published image.
+   (`COPY gRPC_Protos/Common ... not found` = submodule missing). Or set `VIKING_SEGMENTATION_IMAGE` to a published image.
 4. Verify from ANOTHER machine (the host cannot reach a macvlan container's IP):
    `openssl s_client -connect <IP>:443 -servername segmentation.<domain> </dev/null | openssl x509 -noout -subject -enddate`.
    `stack viking-segmentation logs -Service segmentation-net` shows `DHCP bound` when DHCP is on.
@@ -131,7 +131,7 @@ Pushing overwrites the `<tag>-<VERSION>` tags unless `VERSION` was bumped. Ask b
 | Symptom | Cause | Fix |
 |---|---|---|
 | `no certificate at Certs/build.<domain>` | `VIKING_DOMAIN` carries a host label, or files not copied | domain without label; copy the web host's folder |
-| `required variable SEGMENTATION_MAC_ADDRESS is missing` | overlay needs a MAC even with a static IP | generate one |
+| `required variable SEGMENTATION_LAN_MAC is missing` | overlay needs a MAC even with a static IP | generate one |
 | `invalid subnet ... no '/'` | netmask given | CIDR network address |
 | `pull access denied for nornir` | images not pulled | `stack nornir-build pull` |
 | `denied` after successful `docker login` | token lacks `read:packages`, or private package | classic PAT, or make the package public |
