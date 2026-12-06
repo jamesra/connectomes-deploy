@@ -39,8 +39,8 @@ esac
 child=''
 trap '[ -n "$child" ] && kill "$child" 2>/dev/null; exit 0' TERM INT
 
-if [ "${SEGMENTATION_LAN_DHCP:-1}" != "1" ]; then
-    echo "segmentation-net: ${want} on ${mac}, static (SEGMENTATION_LAN_DHCP=${SEGMENTATION_LAN_DHCP}); no DHCP lease"
+if [ "${SEGMENTATION_DHCP:-1}" != "1" ]; then
+    echo "segmentation-net: ${want} on ${mac}, static (SEGMENTATION_DHCP=${SEGMENTATION_DHCP}); no DHCP lease"
     while :; do
         sleep 3600 & child=$!
         wait "$child"

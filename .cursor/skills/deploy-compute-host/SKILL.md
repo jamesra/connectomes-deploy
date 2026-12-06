@@ -91,7 +91,7 @@ The compute host cannot answer HTTP-01. Copy the web host's folder to `/srv/dock
    - MAC from `printf 02; od -An -N5 -tx1 /dev/urandom | tr ' ' ':'`. The overlay requires it even for a static IP.
    - `SEGMENTATION_LAN_SUBNET` is CIDR (`10.x.y.0/27`), never a netmask (`invalid subnet ... no '/'`); gateway and
      IP are plain addresses inside it, on the VLAN's network, not the host's own.
-   - Static IP: `SEGMENTATION_LAN_DHCP=0`. Reserved IP: `1` and set `SEGMENTATION_LAN_DHCP_HOSTNAME`.
+   - Static IP: `SEGMENTATION_DHCP=0`. Reserved IP: `1` and set `SEGMENTATION_LAN_DHCP_HOSTNAME`.
    - VLAN: `SEGMENTATION_LAN_PARENT=<nic or bond>.<vlan>` (for example `bond0.1811`); Docker creates it. Find the
      parent with `ip -br addr` (a bond that already carries a tagged VLAN is a trunk).
    - After changing the parent or subnet: `stack viking-segmentation down` first (an existing network keeps its
