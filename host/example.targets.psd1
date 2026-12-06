@@ -14,6 +14,7 @@
                 DEPLOY_REPO_ROOT_HOST = '/srv/connectomes-deploy'
                 NORNIR_REPO_ROOT_HOST = '/srv/src/nornir'
                 VIKING_REPO_ROOT_HOST = '/srv/src/Viking'
+                SAM2TRAINER_REPO_ROOT_HOST = '/srv/src/Sam2Trainer'   # viking-segmentation comes from Sam2Trainer
             }
             Tunnels    = @(                                       # stack.ps1 tunnel -Target compute
                 '8087:127.0.0.1:80'                               # nornir dashboard UI (NORNIR_DASHBOARD_HOST_PORT, default 80)
