@@ -50,7 +50,8 @@
   Extra compose profiles. Segmentation models are not profiles; add them with `viking-segmentation model`.
 
 .PARAMETER Service
-  Compose service for exec/shell/logs (default: the stack's DefaultService or first service).
+  Compose service for exec/shell/logs. exec and shell default to the stack's DefaultService, or to its only service
+  when it has one; with several services and no DefaultService they name the choices. logs defaults to every service.
 
 .PARAMETER Follow
   logs -f.
@@ -410,6 +411,14 @@ function Invoke-ComposeStack {
     if (@('up', 'rebuild', 'restart') -contains $Act) { Confirm-BackendNetwork -EnvMap $envMap }
     $base = Get-StackComposeBaseArgs -Entry $Entry -ExtraProfiles $Profile -Root $Root -EnvMap $envMap
     $svc = if ($Service) { $Service } elseif ($Entry.DefaultService) { $Entry.DefaultService } else { '' }
+    if (-not $svc -and @('exec', 'shell') -contains $Act) {
+        # No -Service and no DefaultService: a single-service stack is unambiguous; otherwise name the choices.
+        Push-Location $Entry.RepoRoot
+        try { $services = @(Invoke-WithProcessEnv -Env $envMap -Script { & docker @base config --services }) }
+        finally { Pop-Location }
+        if ($services.Count -eq 1) { $svc = $services[0] }
+        else { throw "$Act needs -Service: $($Entry.Key) has no DefaultService and $($services.Count) services ($($services -join ', '))." }
+    }
     $runs = @(switch ($Act) {
         'up' { , @('up', '-d', '--remove-orphans') }
         'down' { , @('down') }
@@ -423,10 +432,9 @@ function Invoke-ComposeStack {
         'config' { , @('config', '--quiet') }
         'exec' {
             if (-not $Rest.Count) { throw 'exec needs a command: stack.ps1 <stack> exec [-Service s] -- <cmd...>' }
-            , (@('exec', $(if ($svc) { $svc } else { throw 'exec needs -Service (no DefaultService in registry)' })) + $Rest)
+            , (@('exec', $svc) + $Rest)
         }
         'shell' {
-            if (-not $svc) { throw 'shell needs -Service (no DefaultService in registry)' }
             , @('exec', $svc, 'sh', '-c', 'command -v bash >/dev/null && exec bash || exec sh')
         }
         default { throw "Action '$Act' is not supported for compose stack $($Entry.Key)" }
