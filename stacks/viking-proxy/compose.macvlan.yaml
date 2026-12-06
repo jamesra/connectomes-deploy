@@ -4,12 +4,12 @@
 #
 # Turn it on in Run/viking-proxy/viking-proxy.run.env:
 #   STACK_COMPOSE_OVERLAYS=stacks/viking-proxy/compose.macvlan.yaml
-#   PROXY_MACVLAN_PARENT=external.1811   host NIC, or <nic>.<vlan id>: Docker creates the 802.1Q
+#   PROXY_LAN_PARENT=external.1811   host NIC, or <nic>.<vlan id>: Docker creates the 802.1Q
 #                                         sub-interface when the name has a dot and it is missing
 #   PROXY_LAN_SUBNET=10.227.66.224/27
 #   PROXY_LAN_GATEWAY=10.227.66.225
 #   PROXY_LAN_IP                          the IP IT reserved (connectomes.pitt.edu: 10.227.66.253)
-#   PROXY_MAC_ADDRESS                     locally administered (02:..., not 02:42:...), the MAC IT registered
+#   PROXY_LAN_MAC                     locally administered (02:..., not 02:42:...), the MAC IT registered
 #   STACK_HEALTH_EXEC_SERVICE=viking-proxy  health check from inside the container (the host has no port)
 #
 # The proxy keeps its bridge network, so services on this host stay reachable as host.docker.internal.
@@ -30,14 +30,14 @@ services:
         gw_priority: 0
       lan:
         ipv4_address: ${PROXY_LAN_IP:?PROXY_LAN_IP (the reserved IP) must be set for the macvlan overlay}
-        mac_address: ${PROXY_MAC_ADDRESS:?PROXY_MAC_ADDRESS (the MAC IT registered) must be set for the macvlan overlay}
+        mac_address: ${PROXY_LAN_MAC:?PROXY_LAN_MAC (the MAC IT registered) must be set for the macvlan overlay}
         gw_priority: 100
 
 networks:
   lan:
     driver: macvlan
     driver_opts:
-      parent: ${PROXY_MACVLAN_PARENT:?PROXY_MACVLAN_PARENT (host NIC or <nic>.<vlan>) must be set for the macvlan overlay}
+      parent: ${PROXY_LAN_PARENT:?PROXY_LAN_PARENT (host NIC or <nic>.<vlan>) must be set for the macvlan overlay}
     ipam:
       config:
         - subnet: ${PROXY_LAN_SUBNET:?PROXY_LAN_SUBNET must be set for the macvlan overlay}

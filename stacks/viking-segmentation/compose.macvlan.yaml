@@ -4,9 +4,9 @@
 # Turn it on in Run/viking-segmentation/viking-segmentation.run.env (template: the "Own MAC address
 # and IP" block of Sam2Trainer's deploy/examples/example.viking-segmentation.run.env):
 #   STACK_COMPOSE_OVERLAYS=stacks/viking-segmentation/compose.macvlan.yaml
-#   SEGMENTATION_MACVLAN_PARENT=eno1    wired host NIC on the LAN (`ip -br link`)
+#   SEGMENTATION_LAN_PARENT=eno1    wired host NIC on the LAN (`ip -br link`)
 #   SEGMENTATION_LAN_SUBNET, SEGMENTATION_LAN_GATEWAY
-#   SEGMENTATION_MAC_ADDRESS            the MAC IT reserved the IP for
+#   SEGMENTATION_LAN_MAC            the MAC IT reserved the IP for
 #   SEGMENTATION_LAN_IP                 the reserved IP
 #
 # segmentation-net holds the network: Docker gives its macvlan endpoint that MAC and IP, and it runs
@@ -24,19 +24,19 @@ services:
     networks:
       lan:
         ipv4_address: ${SEGMENTATION_LAN_IP:?SEGMENTATION_LAN_IP (the reserved IP) must be set for the macvlan overlay}
-        mac_address: ${SEGMENTATION_MAC_ADDRESS:?SEGMENTATION_MAC_ADDRESS (the MAC of the DHCP reservation) must be set for the macvlan overlay}
+        mac_address: ${SEGMENTATION_LAN_MAC:?SEGMENTATION_LAN_MAC (the MAC of the DHCP reservation) must be set for the macvlan overlay}
     environment:
       SEGMENTATION_LAN_IP: ${SEGMENTATION_LAN_IP}
-      SEGMENTATION_DHCP: ${SEGMENTATION_DHCP:-1}
-      SEGMENTATION_DHCP_HOSTNAME: ${SEGMENTATION_DHCP_HOSTNAME:-segmentation}
+      SEGMENTATION_LAN_DHCP: ${SEGMENTATION_LAN_DHCP:-1}
+      SEGMENTATION_LAN_DHCP_HOSTNAME: ${SEGMENTATION_LAN_DHCP_HOSTNAME:-segmentation}
     volumes:
       - type: bind
         source: ${DEPLOY_REPO_ROOT_HOST:?DEPLOY_REPO_ROOT_HOST must be set (stack.ps1 exports it)}/stacks/viking-segmentation/segmentation-net.sh
         target: /usr/local/bin/segmentation-net.sh
         read_only: true
     healthcheck:
-      # Healthy once the DHCP server has confirmed the reservation (always, with SEGMENTATION_DHCP=0).
-      test: ["CMD-SHELL", "[ \"$${SEGMENTATION_DHCP}\" != 1 ] || [ -f /tmp/segmentation-net.bound ]"]
+      # Healthy once the DHCP server has confirmed the reservation (always, with SEGMENTATION_LAN_DHCP=0).
+      test: ["CMD-SHELL", "[ \"$${SEGMENTATION_LAN_DHCP}\" != 1 ] || [ -f /tmp/segmentation-net.bound ]"]
       interval: 30s
       timeout: 5s
       start_period: 60s
@@ -54,7 +54,7 @@ networks:
   lan:
     driver: macvlan
     driver_opts:
-      parent: ${SEGMENTATION_MACVLAN_PARENT:?SEGMENTATION_MACVLAN_PARENT (host NIC, e.g. eno1) must be set for the macvlan overlay}
+      parent: ${SEGMENTATION_LAN_PARENT:?SEGMENTATION_LAN_PARENT (host NIC, e.g. eno1) must be set for the macvlan overlay}
     ipam:
       config:
         - subnet: ${SEGMENTATION_LAN_SUBNET:?SEGMENTATION_LAN_SUBNET must be set for the macvlan overlay}

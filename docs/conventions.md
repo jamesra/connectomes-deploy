@@ -51,6 +51,11 @@ Keep new work consistent with these; they are what the existing scripts and docs
   Templates for each live in this repo as `example.*` files (`host/`, `stacks/<stack>/`).
 - Secrets never go in `host.env` or a run env, and never in git. `stack.ps1 secrets new <stack>` fills generated
   secrets; it never invents `SQL_SERVER_PASSWORD` or connection strings.
+- A client secret shared by viking-identity and a consumer has one name on both sides, `VIKING_<CLIENT>_CLIENT_SECRET`.
+  It is generated once into the host secrets (`Run/_host/secrets/secrets.env`), which every stack's environment
+  merges. Each consumer's compose names only its own secret under `environment:` with `${KEY:?...}`. The issuer
+  lists it in `GeneratedSecrets` and each consumer in `Required`. `stack.ps1 secrets copy <KEY> -From -To` moves it to
+  another host. Nothing is copied by hand.
 - Every key in a template is commented with `REQUIRED` or `OPTIONAL`, what it does, and its default. Optional keys
   are shipped commented out (`#KEY=default`). Keep that style.
 - A setting used by several stacks belongs in `host.env` (shared names, identity URLs, shared folders); a setting
@@ -73,6 +78,8 @@ Keep new work consistent with these; they are what the existing scripts and docs
   that when adding an overlay or key.
 - Linux-only features (macvlan) say so in the file and the guide; `Os` in the registry says which hosts a stack
   runs on.
+- A stack's own LAN address (macvlan overlay) uses `<STACK>_LAN_*`: `_PARENT`, `_SUBNET`, `_GATEWAY`, `_IP`, `_MAC`,
+  `_DHCP`, `_DHCP_HOSTNAME`, `_NETWORK`.
 
 ### Images and releases
 

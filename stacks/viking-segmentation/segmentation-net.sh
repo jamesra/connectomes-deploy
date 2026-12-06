@@ -39,15 +39,15 @@ esac
 child=''
 trap '[ -n "$child" ] && kill "$child" 2>/dev/null; exit 0' TERM INT
 
-if [ "${SEGMENTATION_DHCP:-1}" != "1" ]; then
-    echo "segmentation-net: ${want} on ${mac}, static (SEGMENTATION_DHCP=${SEGMENTATION_DHCP}); no DHCP lease"
+if [ "${SEGMENTATION_LAN_DHCP:-1}" != "1" ]; then
+    echo "segmentation-net: ${want} on ${mac}, static (SEGMENTATION_LAN_DHCP=${SEGMENTATION_LAN_DHCP}); no DHCP lease"
     while :; do
         sleep 3600 & child=$!
         wait "$child"
     done
 fi
 
-host="${SEGMENTATION_DHCP_HOSTNAME:-segmentation}"
+host="${SEGMENTATION_LAN_DHCP_HOSTNAME:-segmentation}"
 # udhcpc execs its hook directly; the bind-mounted copy may lack the execute bit.
 hook=/tmp/segmentation-net-hook.sh
 cp "$0" "$hook" && chmod 755 "$hook"
