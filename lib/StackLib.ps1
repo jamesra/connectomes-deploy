@@ -23,7 +23,10 @@ $script:DefaultExtraRegistries = @(
     'VIKING_REPO_ROOT_HOST:deploy/stacks.psd1',
     'NORNIR_REPO_ROOT_HOST:nornir-docker/dev-stacks.psd1',
     # The segmentation server (stack viking-segmentation) moved from Viking to Sam2Trainer on 2026-11-20.
-    'SAM2TRAINER_REPO_ROOT_HOST:deploy/stacks.psd1'
+    'SAM2TRAINER_REPO_ROOT_HOST:deploy/stacks.psd1',
+    # The review site (stack review-kit) moved from nornir-docker to agent-hub on 2026-12-06. Listed after nornir's
+    # registry, so its entry wins while both exist.
+    'AGENT_HUB_REPO_ROOT_HOST:stacks.psd1'
 )
 
 function Test-NornirWindowsHost {
