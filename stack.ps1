@@ -19,7 +19,7 @@
   you pushed. Remote and local commands are therefore identical apart from -Target.
 
   Host layout root: NORNIR_DOCKER_USER_ROOT (default D:\Docker on Windows, /srv/docker on Linux).
-  Create it with Initialize-DockerHost.ps1. Full docs: https://nornir.github.io/deployment/
+  Create it with Initialize-DockerHost.ps1. Full docs: https://connectomes.pitt.edu/reference/stack-commands.html
 
 .PARAMETER Stack
   Stack key (see `stack.ps1 list`), `all` (stacks in NORNIR_DOCKER_HOST_STACKS of the host), or a

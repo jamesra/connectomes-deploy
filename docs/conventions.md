@@ -112,9 +112,11 @@ Never edit files on a server to work around `-Sync`. The nornir `deploy-connecto
 
 - Guides are step by step and name the exact commands (`docs/segmentation-host.md` is the model), say what to check
   after each step, and give a rollback. Update the README layout table and Docs list when adding a file or guide.
-- The deployment guide at https://nornir.github.io/deployment/ is nornir `docs/deployment/`. It describes this repo
-  from nornir `dev` on (published when nornir `master` is updated); `nornir-docker/deploy` is the superseded copy.
-  When behaviour here changes, update those pages and any guide that still describes the old way.
+- The deployment guide is on the docs site: https://connectomes.pitt.edu/how-to/ (server host how-tos) and
+  https://connectomes.pitt.edu/reference/stack-commands.html, source https://github.com/jamesra/connectomes-docs
+  (owned by the Docs RC session). The NORNIR_* configuration reference stays in nornir `docs/deployment/`.
+  `nornir-docker/deploy` is the superseded copy. When behaviour here changes, update those pages in the same step
+  (or tell Docs RC), and any guide that still describes the old way.
 - Commit messages: a short imperative subject naming the feature, then a body that says what changed and **what was
   checked and how** (which hosts or scratch layouts, which cases). Commit finished work at once; push only when
   asked.

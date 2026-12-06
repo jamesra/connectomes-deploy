@@ -68,6 +68,7 @@ Some stacks still run from source checkouts (`NORNIR_REPO_ROOT_HOST`, `VIKING_RE
   (`stacks/viking-proxy/compose.macvlan.yaml`), the IT ticket, the switch-over and the rollback.
 - [New segmentation host on its own MAC and IP](docs/segmentation-host.md): step by step, including
   the DHCP reservation and the cut-over from the old compute host.
-- Deployment guide (all hosts): https://nornir.github.io/deployment/ (source: nornir `docs/deployment/`). nornir
-  `dev` describes this repo's scripts; the published site follows nornir `master`, so until that merge it may still
-  show the older `nornir-docker/deploy` layout. Use this repo's scripts in its place.
+- Deployment guide (all hosts): https://connectomes.pitt.edu/how-to/set-up-server-hosts.html and the other server
+  how-tos at https://connectomes.pitt.edu/how-to/; `stack.ps1` commands: https://connectomes.pitt.edu/reference/stack-commands.html
+  (source: https://github.com/jamesra/connectomes-docs). The NORNIR_* configuration reference stays at
+  https://nornir.github.io/deployment/configuration_reference.html.

@@ -279,7 +279,7 @@ Write-Host 'Next:' -ForegroundColor Cyan
 Write-Host "  1. Edit $($layout.HostEnv) (VIKING_DOMAIN, TLS_MODE, TLS_EMAIL, ...)"
 Write-Host "  2. Edit each Run/<stack>/<stack>.run.env; generate secrets: stack.ps1 secrets new <stack>"
 Write-Host "  3. stack.ps1 doctor     then     stack.ps1 all up"
-Write-Host "  Docs: https://nornir.github.io/deployment/"
+Write-Host "  Docs: https://connectomes.pitt.edu/how-to/set-up-server-hosts.html"
 
 if (-not $SkipDoctor) {
     Write-Host ''
