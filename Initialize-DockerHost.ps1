@@ -41,7 +41,7 @@
   Also copy example.targets.psd1 (use on the machine you deploy from).
 
 .PARAMETER SetUserEnv
-  Persist NORNIR_DOCKER_USER_ROOT, DEPLOY_REPO_ROOT_HOST and NORNIR_REPO_ROOT_HOST (Windows user env,
+  Persist NORNIR_DOCKER_USER_ROOT, DEPLOY_REPO_ROOT_HOST, NORNIR_REPO_ROOT_HOST and VIKING_REPO_ROOT_HOST (Windows user env,
   or ~/.profile on Linux).
 
 .PARAMETER SkipDoctor
@@ -207,8 +207,9 @@ Copy-IfMissing (Join-Path $hostTemplates 'example.host.env') $layout.HostEnv
 Copy-IfMissing (Join-Path $hostTemplates 'example.host.secrets.env') $layout.HostSecretsEnv -Private
 Set-EnvFileDefault $layout.HostEnv 'NORNIR_DOCKER_USER_ROOT' $layout.Root
 Set-EnvFileDefault $layout.HostEnv 'DEPLOY_REPO_ROOT_HOST' $DeployRoot -AppendIfMissing   # host.env from nornir-docker/deploy lacks it
-Set-EnvFileDefault $layout.HostEnv 'NORNIR_REPO_ROOT_HOST' $NornirRepoRoot
-Set-EnvFileDefault $layout.HostEnv 'VIKING_REPO_ROOT_HOST' $VikingRepoRoot
+# Repo roots are appended when missing: without them stack.ps1 loads no registry from that checkout.
+Set-EnvFileDefault $layout.HostEnv 'NORNIR_REPO_ROOT_HOST' $NornirRepoRoot -AppendIfMissing
+Set-EnvFileDefault $layout.HostEnv 'VIKING_REPO_ROOT_HOST' $VikingRepoRoot -AppendIfMissing
 Set-EnvFileDefault $layout.HostEnv 'NORNIR_DOCKER_HOST_STACKS' ($Stacks -join ',')
 if ($WithTargets -or $Role -eq 'dev') { Copy-IfMissing (Join-Path $hostTemplates 'example.targets.psd1') $layout.Targets }
 
@@ -253,6 +254,7 @@ if ($SetUserEnv) {
     Write-Host 'Environment:'
     $userEnv = [ordered]@{ NORNIR_DOCKER_USER_ROOT = $layout.Root; DEPLOY_REPO_ROOT_HOST = $DeployRoot }
     if ($NornirRepoRoot) { $userEnv.NORNIR_REPO_ROOT_HOST = $NornirRepoRoot }
+    if ($VikingRepoRoot) { $userEnv.VIKING_REPO_ROOT_HOST = $VikingRepoRoot }
     if ($isWin) {
         foreach ($k in $userEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $userEnv[$k], 'User') }
         Write-Host "  set user env $($userEnv.Keys -join ', ') (new shells)"
@@ -273,6 +275,7 @@ if ($SetUserEnv) {
 $env:NORNIR_DOCKER_USER_ROOT = $layout.Root
 $env:DEPLOY_REPO_ROOT_HOST = $DeployRoot
 if ($NornirRepoRoot) { $env:NORNIR_REPO_ROOT_HOST = $NornirRepoRoot }
+if ($VikingRepoRoot) { $env:VIKING_REPO_ROOT_HOST = $VikingRepoRoot }
 
 Write-Host ''
 Write-Host 'Next:' -ForegroundColor Cyan
