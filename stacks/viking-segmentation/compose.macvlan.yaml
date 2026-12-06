@@ -27,7 +27,7 @@ services:
         mac_address: ${SEGMENTATION_LAN_MAC:?SEGMENTATION_LAN_MAC (the MAC of the DHCP reservation) must be set for the macvlan overlay}
     environment:
       SEGMENTATION_LAN_IP: ${SEGMENTATION_LAN_IP}
-      SEGMENTATION_LAN_DHCP: ${SEGMENTATION_LAN_DHCP:-1}
+      SEGMENTATION_DHCP: ${SEGMENTATION_DHCP:-1}
       SEGMENTATION_LAN_DHCP_HOSTNAME: ${SEGMENTATION_LAN_DHCP_HOSTNAME:-segmentation}
     volumes:
       - type: bind
@@ -35,8 +35,8 @@ services:
         target: /usr/local/bin/segmentation-net.sh
         read_only: true
     healthcheck:
-      # Healthy once the DHCP server has confirmed the reservation (always, with SEGMENTATION_LAN_DHCP=0).
-      test: ["CMD-SHELL", "[ \"$${SEGMENTATION_LAN_DHCP}\" != 1 ] || [ -f /tmp/segmentation-net.bound ]"]
+      # Healthy once the DHCP server has confirmed the reservation (always, with SEGMENTATION_DHCP=0).
+      test: ["CMD-SHELL", "[ \"$${SEGMENTATION_DHCP}\" != 1 ] || [ -f /tmp/segmentation-net.bound ]"]
       interval: 30s
       timeout: 5s
       start_period: 60s

@@ -79,7 +79,7 @@ Keep new work consistent with these; they are what the existing scripts and docs
 - Linux-only features (macvlan) say so in the file and the guide; `Os` in the registry says which hosts a stack
   runs on.
 - A stack's own LAN address (macvlan overlay) uses `<STACK>_LAN_*`: `_PARENT`, `_SUBNET`, `_GATEWAY`, `_IP`, `_MAC`,
-  `_DHCP`, `_DHCP_HOSTNAME`, `_NETWORK`.
+  `_DHCP_HOSTNAME`, `_NETWORK`.
 
 ### Images and releases
 
