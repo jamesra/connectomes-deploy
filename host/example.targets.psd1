@@ -31,7 +31,7 @@
             SshOptions = @()
             Os         = 'linux'
             Root       = '/srv/docker'
-            Stacks     = @('viking-proxy', 'viking-certs', 'viking-identity', 'viking-annotation', 'viking-corrections')
+            Stacks     = @('viking-proxy', 'viking-certs', 'viking-identity', 'viking-annotation', 'viking-corrections', 'viking-docs')
             Repos      = @{
                 DEPLOY_REPO_ROOT_HOST = '/srv/connectomes-deploy'
                 VIKING_REPO_ROOT_HOST = '/srv/src/Viking'

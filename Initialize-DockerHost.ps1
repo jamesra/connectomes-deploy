@@ -74,7 +74,7 @@ $ErrorActionPreference = 'Stop'
 
 $RolePresets = @{
     compute = @('nornir-build', 'nornir-dashboard', 'viking-segmentation')
-    web     = @('viking-proxy', 'viking-certs', 'viking-identity', 'viking-annotation', 'viking-corrections')
+    web     = @('viking-proxy', 'viking-certs', 'viking-identity', 'viking-annotation', 'viking-corrections', 'viking-docs')
     iis     = @('viking-iis')
     dev     = @('nornir-dashboard')
 }
