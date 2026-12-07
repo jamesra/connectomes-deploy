@@ -23,8 +23,10 @@
   Layout root. Default: NORNIR_DOCKER_USER_ROOT, else D:\Docker (Windows) or /srv/docker (Linux).
 
 .PARAMETER Role
-  Preset for NORNIR_DOCKER_HOST_STACKS: compute, web, iis, dev (default). Ignored when -Stacks is given; then the
-  dev role's targets file is copied only when -Role dev is passed explicitly (or -WithTargets).
+  Preset for NORNIR_DOCKER_HOST_STACKS: compute, web, iis, dev (default), operator. Ignored when -Stacks is given; then
+  the dev role's targets file is copied only when -Role dev is passed explicitly (or -WithTargets).
+  operator: a machine that only deploys to targets (a laptop). No stacks and no Docker; host.env gets
+  NORNIR_DOCKER_HOST_STACKS=none, a targets file is copied, and doctor checks only ssh, git, pwsh and the targets.
 
 .PARAMETER Stacks
   Explicit stacks this host runs (written to host.env when that key is empty; missing ones are appended to an
@@ -60,7 +62,7 @@
 [CmdletBinding()]
 param(
     [string]$Root = '',
-    [ValidateSet('compute', 'web', 'iis', 'dev')][string]$Role = 'dev',
+    [ValidateSet('compute', 'web', 'iis', 'dev', 'operator')][string]$Role = 'dev',
     [string[]]$Stacks = @(),
     [Alias('RepoRoot')][string]$NornirRepoRoot = '',
     [string]$VikingRepoRoot = '',
@@ -77,7 +79,9 @@ $RolePresets = @{
     web     = @('viking-proxy', 'viking-certs', 'viking-identity', 'viking-annotation', 'viking-corrections', 'viking-docs')
     iis     = @('viking-iis')
     dev     = @('nornir-dashboard')
+    operator = @()
 }
+$operator = $Role -eq 'operator' -and -not $PSBoundParameters.ContainsKey('Stacks')
 
 $layout = Get-DockerHostLayout -Root $Root
 $DeployRoot = (Resolve-Path -LiteralPath $PSScriptRoot).ProviderPath
@@ -212,7 +216,7 @@ Set-EnvFileDefault $layout.HostEnv 'DEPLOY_REPO_ROOT_HOST' $DeployRoot -AppendIf
 # Repo roots are appended when missing: without them stack.ps1 loads no registry from that checkout.
 Set-EnvFileDefault $layout.HostEnv 'NORNIR_REPO_ROOT_HOST' $NornirRepoRoot -AppendIfMissing
 Set-EnvFileDefault $layout.HostEnv 'VIKING_REPO_ROOT_HOST' $VikingRepoRoot -AppendIfMissing
-Set-EnvFileDefault $layout.HostEnv 'NORNIR_DOCKER_HOST_STACKS' ($Stacks -join ',')
+Set-EnvFileDefault $layout.HostEnv 'NORNIR_DOCKER_HOST_STACKS' $(if ($operator) { 'none' } else { $Stacks -join ',' })
 # Stacks named with -Stacks that an existing list lacks are appended (never removed), so adding a stack to a running
 # host needs no hand edit. A preset (-Role) only fills an empty list.
 if ($PSBoundParameters.ContainsKey('Stacks') -and (Test-Path -LiteralPath $layout.HostEnv)) {
@@ -231,7 +235,7 @@ if ($PSBoundParameters.ContainsKey('Stacks') -and (Test-Path -LiteralPath $layou
 # The default role (dev) brings a targets file only when the call relies on it entirely: a server set up with just
 # -Stacks must not get the dev box's targets.
 $devRole = $Role -eq 'dev' -and ($PSBoundParameters.ContainsKey('Role') -or -not $PSBoundParameters.ContainsKey('Stacks'))
-if ($WithTargets -or $devRole) { Copy-IfMissing (Join-Path $hostTemplates 'example.targets.psd1') $layout.Targets }
+if ($WithTargets -or $devRole -or $operator) { Copy-IfMissing (Join-Path $hostTemplates 'example.targets.psd1') $layout.Targets }
 
 Write-Host 'Stack files:'
 foreach ($s in $Stacks) {
@@ -299,9 +303,15 @@ if ($VikingRepoRoot) { $env:VIKING_REPO_ROOT_HOST = $VikingRepoRoot }
 
 Write-Host ''
 Write-Host 'Next:' -ForegroundColor Cyan
+if ($operator) {
+    Write-Host "  1. Edit $($layout.Targets) (each target's Ssh, Root, Stacks, Repos)"
+    Write-Host "  2. stack.ps1 doctor     then     stack.ps1 doctor -Target all"
+}
+else {
 Write-Host "  1. Edit $($layout.HostEnv) (VIKING_DOMAIN, TLS_MODE, TLS_EMAIL, ...)"
 Write-Host "  2. Edit each Run/<stack>/<stack>.run.env; generate secrets: stack.ps1 secrets new <stack>"
 Write-Host "  3. stack.ps1 doctor     then     stack.ps1 all up"
+}
 Write-Host "  Docs: https://connectomes.pitt.edu/how-to/set-up-server-hosts.html"
 
 if (-not $SkipDoctor) {
