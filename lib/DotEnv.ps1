@@ -19,21 +19,25 @@ function Parse-NornirEnvLine {
     if ($raw.StartsWith('"')) {
         $end = $raw.IndexOf('"', 1)
         if ($end -lt 0) {
-            throw "Unclosed double quote in env line: $Line"
+            # Key only: the value may be a secret and must not reach a log.
+            throw "Unclosed double quote in the value of $key"
         }
         $value = $raw.Substring(1, $end - 1)
+        $quote = '"'
     }
     elseif ($raw.StartsWith("'")) {
         $end = $raw.IndexOf("'", 1)
         if ($end -lt 0) {
-            throw "Unclosed single quote in env line: $Line"
+            throw "Unclosed single quote in the value of $key"
         }
         $value = $raw.Substring(1, $end - 1)
+        $quote = "'"
     }
     else {
         $value = $raw.Trim() -replace '\r$', ''
+        $quote = ''
     }
-    return @{ Key = $key; Value = $value }
+    return @{ Key = $key; Value = $value; Quote = $quote }
 }
 
 function Read-NornirDotEnvFile {
@@ -42,10 +46,17 @@ function Read-NornirDotEnvFile {
     if (-not (Test-Path -LiteralPath $Path)) {
         return $out
     }
-    Get-Content -LiteralPath $Path -Encoding utf8 | ForEach-Object {
-        $pair = Parse-NornirEnvLine $_
-        if ($null -ne $pair) {
-            $out[$pair.Key] = $pair.Value
+    $n = 0
+    foreach ($line in (Get-Content -LiteralPath $Path -Encoding utf8)) {
+        $n++
+        try { $pair = Parse-NornirEnvLine $line }
+        catch { throw "${Path} line ${n}: $($_.Exception.Message)" }
+        if ($null -eq $pair) { continue }
+        $out[$pair.Key] = $pair.Value
+        # These files are also compose env files, where an unquoted or double-quoted `$` is interpolated
+        # (`ab$cd` reaches the container as `ab`) while this parser reads it literally. Name the key, never the value.
+        if ($pair.Quote -ne "'" -and $pair.Value.Contains('$')) {
+            Write-Warning "${Path} line ${n}: $($pair.Key) contains `$; compose interpolates it unless the value is in single quotes."
         }
     }
     return $out
