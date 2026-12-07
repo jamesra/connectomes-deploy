@@ -572,9 +572,11 @@ function Get-StackComposeBaseArgs {
     $profiles = @($Entry.Profiles)
     $override = $EnvMap['STACK_PROFILES']
     if (-not [string]::IsNullOrWhiteSpace($override)) {
-        $profiles = if ($override.Trim() -eq 'none') { @() } else { @($override -split '[,\s]+') }
+        # @(...) around the whole if: an if-expression unrolls a one-element array to a string, and the `+` below
+        # then concatenated strings (STACK_PROFILES=local-sql plus -Profile local-sql gave "local-sqllocal-sql").
+        $profiles = @(if ($override.Trim() -eq 'none') { } else { $override -split '[,\s]+' })
     }
-    foreach ($p in ($profiles + @($ExtraProfiles -split ",") | Where-Object { $_ } | Select-Object -Unique)) {
+    foreach ($p in (@($profiles) + @($ExtraProfiles -split ",") | Where-Object { $_ } | Select-Object -Unique)) {
         $a.Add('--profile'); $a.Add($p)
     }
     return , $a.ToArray()
