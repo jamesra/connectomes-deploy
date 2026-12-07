@@ -447,6 +447,9 @@ function Invoke-ComposeStack {
                 $registryServices = Get-RegistryBuildServices -Base $base
                 if ($registryServices.Count) { $runs += , (@('pull') + $registryServices) }
             }
+            if (@('restart', 'rebuild', 'down') -contains $Act) {
+                Save-StackConsoleLog -Base $base -Dir $envMap.STACK_LOGS_DIR -Stack $Entry.Key -Act $Act
+            }
             foreach ($r in $runs) {
                 Invoke-Docker -Arguments (@($base) + @($r)); $script:lastCode = $script:Rc
                 if ($script:lastCode -ne 0) { break }
@@ -460,6 +463,24 @@ function Invoke-ComposeStack {
         $null = Test-StackHealth -Entry $Entry -EnvMap $envMap
     }
     $script:Rc = $code
+}
+
+function Save-StackConsoleLog {
+    <#
+      Save the stack's container console logs to Logs/<stack>/ before an action that removes the containers
+      (restart and rebuild recreate them, down removes them), so the log of the run being replaced survives.
+      Keeps the newest 20 such files per stack. Does nothing when the stack has no containers.
+    #>
+    param([string[]]$Base, [string]$Dir, [string]$Stack, [string]$Act)
+    if (-not $Dir) { return }
+    $ids = @(& docker @Base ps -a -q 2>$null)
+    if (-not $ids.Count) { return }
+    New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+    $file = Join-Path $Dir ('{0}-before-{1}-{2:yyyyMMdd-HHmmss}.log' -f $Stack, $Act, (Get-Date))
+    & docker @Base logs --no-color --timestamps 2>&1 | Out-File -LiteralPath $file -Encoding utf8
+    Write-Host "  saved console logs to $file" -ForegroundColor DarkGray
+    Get-ChildItem -LiteralPath $Dir -Filter "$Stack-before-*.log" | Sort-Object LastWriteTime -Descending |
+        Select-Object -Skip 20 | Remove-Item -Force
 }
 
 function Invoke-PwshScript {
