@@ -1227,6 +1227,16 @@ function Invoke-CertsTool {
                     (Invoke-WithProcessEnv -Env $envMap -Script { & docker @base config --services } | Select-Object -First 1)
                 }
                 $code = 0
+                if ($reissue) {
+                    # An image older than Viking 5982a2f84 ignores TLS_REISSUE: it would run a normal renewal, revoke
+                    # nothing and still exit 0. Refuse before touching the certificate.
+                    $null = Invoke-WithProcessEnv -Env $envMap -Script {
+                        & docker @base run --rm --no-deps --entrypoint grep $svc -q TLS_REISSUE /opt/identity-certbot/renew-loop.sh 2>&1
+                    }
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "The viking-certs image on this host does not support reissue (no TLS_REISSUE in renew-loop.sh). Rebuild it from Viking dev 5982a2f84 or later (stack.ps1 viking-certs rebuild), then retry."
+                    }
+                }
                 Invoke-WithProcessEnv -Env $envMap -Script {
                     $flags = @('-e', "TLS_MODE=$act") + $(if ($reissue) { @('-e', 'TLS_REISSUE=1') } else { @() })
                     Invoke-Docker -Arguments (@($base) + @('run', '--rm') + $flags + @($svc, '--once')); $script:lastCode = $script:Rc
@@ -1236,7 +1246,7 @@ function Invoke-CertsTool {
             }
             finally { Pop-Location }
             if ($code -eq 0 -and $reissue) {
-                Write-Host "Reissued with a new key ($act); the old certificate was revoked unless the log says the issuer refused. Previous files: Certs/<name>/previous-<stamp>/. Push it to the other hosts: stack.ps1 certs push." -ForegroundColor Yellow
+                Write-Host "Reissued with a new key ($act); the old certificate was revoked unless the log says the issuer refused. Previous files: Certs/<name>/previous-<stamp>/. Push it to the other hosts: stack.ps1 certs push (from the dev box: stack.ps1 certs push -From <this target>)." -ForegroundColor Yellow
             }
             elseif ($code -eq 0) {
                 Write-Host "TLS_MODE=$act issued. Set TLS_MODE=$act in host.env so the renewer keeps using it." -ForegroundColor Yellow
