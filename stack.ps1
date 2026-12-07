@@ -441,6 +441,8 @@ function Invoke-ModelAction {
         Push-Location $Entry.RepoRoot
         try {
             Invoke-WithProcessEnv -Env $EnvMap -Script {
+                # Keep the console log of the containers about to be replaced, as restart and rebuild do.
+                if ($recreate.Count) { Save-StackConsoleLog -Base $base -Dir $EnvMap.STACK_LOGS_DIR -Stack $Entry.Key -Act 'model' }
                 Invoke-Docker -Arguments (@($base) + $up); $script:lastCode = $script:Rc
                 if ($script:lastCode -eq 0) { Write-StaleServiceWarning -Base $base -Stack $Entry.Key }
             }
