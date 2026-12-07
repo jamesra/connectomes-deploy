@@ -73,7 +73,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib' 'StackLib.ps1')
 
 $RolePresets = @{
-    compute = @('nornir-build', 'nornir-dashboard', 'viking-segmentation')
+    compute = @('nornir-build', 'nornir-dashboard', 'viking-certs', 'viking-segmentation')
     web     = @('viking-proxy', 'viking-certs', 'viking-identity', 'viking-annotation', 'viking-corrections', 'viking-docs')
     iis     = @('viking-iis')
     dev     = @('nornir-dashboard')
