@@ -385,7 +385,6 @@ function Invoke-ModelAction {
     param([hashtable]$Entry, [hashtable]$EnvMap)
     if (-not $Entry.ModelScript) { throw "Stack $($Entry.Key) has no models table (its registry entry has no ModelScript)." }
     Assert-StackReady -Entry $Entry -EnvMap $EnvMap
-    Confirm-BackendNetwork -EnvMap $EnvMap
     $scriptPath = Join-DockerHostPath $Entry.RepoRoot $Entry.ModelScript
     $resultFile = [System.IO.Path]::GetTempFileName()
     $EnvMap['STACK_ACTION_RESULT'] = $resultFile
@@ -395,6 +394,8 @@ function Invoke-ModelAction {
         $raw = Get-Content -LiteralPath $resultFile -Raw
         if ([string]::IsNullOrWhiteSpace($raw)) { return }   # help or dry run: nothing to start
         $result = $raw | ConvertFrom-Json
+        # Only now: -DryRun and help create nothing, the backend network included.
+        Confirm-BackendNetwork -EnvMap $EnvMap
         # Recomputed after the script ran: the generated overlay is part of the compose arguments.
         $base = Get-StackComposeBaseArgs -Entry $Entry -ExtraProfiles $Profile -Root $Root -EnvMap $EnvMap
         $services = @($result.services | Where-Object { $_ })
@@ -758,27 +759,25 @@ function Invoke-Doctor {
                 Write-Check WARN "[viking-proxy] neither VIKING_IIS_HOST nor VIKING_UPSTREAM_$k is set: $($k.ToLower()) falls back to the proxy itself and loops (set VIKING_UPSTREAM_$k, e.g. 127.0.0.1:9 to refuse)"
             }
         }
-        # On the macvlan overlay the proxy reaches upstreams through its own VLAN, not the host's uplink, so probe from
-        # inside the running container (bash /dev/tcp; the nginx image has no nc).
-        $proxyContainer = $null
-        if (($envMap['STACK_COMPOSE_OVERLAYS'] -split ',') -match 'compose\.macvlan\.yaml$') {
-            $proxyContainer = (& docker ps --filter 'label=com.docker.compose.service=viking-proxy' --format '{{.Names}}' 2>$null |
-                    Select-Object -First 1)
-            if (-not $proxyContainer) { Write-Check WARN '[viking-proxy] macvlan overlay on, but no running proxy container to probe upstreams from' }
+        # Probe from inside the running proxy whenever there is one: that is what nginx sees (its VLAN on the macvlan
+        # overlay, loopback and host.docker.internal as the container resolves them, backend-network names such as
+        # segmentation-<prefix>). bash /dev/tcp, because the nginx image has no nc. Without one, from this host.
+        $probeIn = (& docker ps --filter 'label=com.docker.compose.service=viking-proxy' --format '{{.Names}}' 2>$null |
+                Select-Object -First 1)
+        if (-not $probeIn -and (($envMap['STACK_COMPOSE_OVERLAYS'] -split ',') -match 'compose\.macvlan\.yaml$')) {
+            Write-Check WARN '[viking-proxy] macvlan overlay on, but no running proxy container to probe upstreams from'
         }
         foreach ($u in ($upstreams | Select-Object -Unique)) {
             if ($u -notmatch '^(?<h>[^:]+):(?<p>\d+)$') { continue }
             $h = $Matches.h; $p = [int]$Matches.p
             if ($p -eq 9) { continue }   # 127.0.0.1:9 and the like: a deliberate "refuse" upstream
-            # Loopback and host.docker.internal mean what nginx sees, so probe them from inside the running proxy
-            # (a dead localhost:<port> line in models.d went unreported before); without one, from this host.
-            $probeIn = $proxyContainer
-            if ($h -in 'host.docker.internal', '127.0.0.1', 'localhost') {
-                if (-not $probeIn) {
-                    $probeIn = (& docker ps --filter 'label=com.docker.compose.service=viking-proxy' --format '{{.Names}}' 2>$null |
-                            Select-Object -First 1)
+            if (-not $probeIn) {
+                if ($h -in 'host.docker.internal', 'localhost') { $h = '127.0.0.1' }
+                elseif ($h -notmatch '[.:]' -and $h -ne '127.0.0.1') {
+                    # A container name on the backend network resolves only inside Docker.
+                    Write-Check WARN "[viking-proxy] upstream $u is a container name; start viking-proxy to probe it"
+                    continue
                 }
-                if (-not $probeIn) { $h = '127.0.0.1' }
             }
             if ($probeIn) {
                 & docker exec $probeIn timeout 3 bash -c "exec 3<>/dev/tcp/$h/$p" 2>$null
