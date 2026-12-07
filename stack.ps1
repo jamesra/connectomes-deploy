@@ -52,6 +52,9 @@
 .PARAMETER Service
   Compose service for exec/shell/logs. exec and shell default to the stack's DefaultService, or to its only service
   when it has one; with several services and no DefaultService they name the choices. logs defaults to every service.
+  With up, restart or rebuild, only that service is built/recreated (--no-deps); the rest of the stack is untouched.
+  Use it after a single-file bind mount (a sidecar's script) changed on disk: a plain `docker restart` keeps the old
+  file, because git replaces the file and the container still holds the old inode.
 
 .PARAMETER Follow
   logs -f.
@@ -369,7 +372,7 @@ function Write-StaleServiceWarning {
     }
     $stale = @($stale | Where-Object { $_ } | Sort-Object -Unique)
     if ($stale.Count) {
-        Write-Warning ("{0}: {1} still run an older build of their image. 'stack.ps1 {0} restart' moves every service to the current build (a short outage per model)." -f $Stack, ($stale -join ', '))
+        Write-Warning ("{0}: {1} still run an older build of their image. 'stack.ps1 {0} restart -Service <name>' moves one to the current build; without -Service, all of them." -f $Stack, ($stale -join ', '))
     }
 }
 
@@ -445,11 +448,14 @@ function Invoke-ComposeStack {
         if ($services.Count -eq 1) { $svc = $services[0] }
         else { throw "$Act needs -Service: $($Entry.Key) has no DefaultService and $($services.Count) services ($($services -join ', '))." }
     }
+    # -Service on up/restart/rebuild acts on that one service only (--no-deps; no --remove-orphans, which would
+    # judge the rest of the stack), e.g. recreating a sidecar after its bind-mounted script changed.
+    $one = if ($Service) { @('--no-deps', $Service) } else { @('--remove-orphans') }
     $runs = @(switch ($Act) {
-        'up' { , @('up', '-d', '--remove-orphans') }
+        'up' { , (@('up', '-d') + $one) }
         'down' { , @('down') }
-        'restart' { , @('up', '-d', '--force-recreate', '--remove-orphans') }
-        'rebuild' { @(@('build', '--pull'), @('up', '-d', '--force-recreate', '--remove-orphans')) }
+        'restart' { , (@('up', '-d', '--force-recreate') + $one) }
+        'rebuild' { @((@('build', '--pull') + $(if ($Service) { @($Service) } else { @() })), (@('up', '-d', '--force-recreate') + $one)) }
         'build' { , @('build') }
         'pull' { , @('pull', '--ignore-buildable') }
         'logs' { , (@('logs', '--tail', "$Tail") + $(if ($Follow) { @('-f') } else { @() }) + $(if ($Service) { @($Service) } else { @() })) }
