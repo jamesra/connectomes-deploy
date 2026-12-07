@@ -116,6 +116,14 @@ function Test-DockerHostCertificate {
     elseif ($Hostnames.Count) { Add-R OK "certificate covers all $($Hostnames.Count) hostnames" }
     $stamp = Join-Path $dir '.renewed-at'
     if (Test-Path -LiteralPath $stamp) { Add-R INFO "last installed/renewed: $((Get-Content -LiteralPath $stamp -Raw).Trim())" }
+    # Without TLS_KEY_GID the renewer and certs push leave the key 0644 so services under another uid can read it,
+    # which also lets every local user read it. Point at the group setting rather than changing the default.
+    if (-not (Test-NornirWindowsHost)) {
+        $mode = (Get-Item -LiteralPath $key -Force).UnixMode
+        if ($mode -and $mode[7] -eq 'r') {
+            Add-R WARN "privkey.pem is world-readable ($mode): set TLS_KEY_GID in host.env to the services' group so the key is 0640 (and CertKeyGid on certs push targets)"
+        }
+    }
     return , $results.ToArray()
 }
 
