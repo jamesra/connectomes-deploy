@@ -127,7 +127,8 @@ function Install-DockerHostCertificate {
     .DESCRIPTION
       Fails (and changes nothing) when the key does not match, the certificate is expired or not
       yet valid, or the SAN does not cover every hostname. The previous files are kept in
-      Certs/<name>/previous-<stamp>/.
+      Certs/<name>/previous-<stamp>/. On Linux a root container replaces the files, as in `certs push`, so files
+      viking-certs made root-owned are no obstacle; KeyGid (host.env TLS_KEY_GID) makes the key files 0640.
     #>
     param(
         [Parameter(Mandatory)][string]$CertsDir,
@@ -137,8 +138,10 @@ function Install-DockerHostCertificate {
         [string]$ChainPath = '',
         [string[]]$Hostnames = @(),
         [string]$PfxPassword = '',
+        [string]$KeyGid = '',
         [switch]$Force
     )
+    $bakName = ''
     foreach ($p in @($CertPath, $KeyPath) + $(if ($ChainPath) { @($ChainPath) } else { @() })) {
         if (-not (Test-Path -LiteralPath $p)) { throw "File not found: $p" }
     }
@@ -177,43 +180,80 @@ function Install-DockerHostCertificate {
         if ($old.NotAfter -gt $leaf.NotAfter -and -not $Force) {
             throw "Installed certificate expires later ($($old.NotAfter)) than the new one ($($leaf.NotAfter)). Use -Force to replace it anyway."
         }
-        $bak = Join-Path $dir ("previous-" + (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss'))
-        $null = New-Item -ItemType Directory -Force -Path $bak
-        Get-ChildItem -LiteralPath $dir -File -Force | Copy-Item -Destination $bak
-        Write-Host "Previous files saved to $bak"
+        $bakName = "previous-" + (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
+    }
+
+    # On Linux the folder's files may be root-owned (a running viking-certs, TLS_KEY_GID), so write them to a staging
+    # folder and let the same root-container step as `certs push` back up and replace them.
+    $linux = -not (Test-NornirWindowsHost)
+    $out = if ($linux) {
+        $s = Join-Path $HOME ".connectomes-certs-manual-$([guid]::NewGuid().ToString('N'))"
+        $null = New-Item -ItemType Directory -Path $s
+        & chmod 700 $s
+        $s
+    }
+    else {
+        if ($bakName) {
+            $bak = Join-Path $dir $bakName
+            $null = New-Item -ItemType Directory -Force -Path $bak
+            Get-ChildItem -LiteralPath $dir -File -Force | Copy-Item -Destination $bak
+        }
+        $dir
     }
 
     $nl = "`n"
     $chainText = ($chainBlocks -join $nl)
-    Set-Content -LiteralPath (Join-Path $dir 'cert.pem') -Value ($leafPem + $nl) -NoNewline -Encoding ascii
-    Set-Content -LiteralPath (Join-Path $dir 'chain.pem') -Value ($(if ($chainText) { $chainText + $nl } else { '' })) -NoNewline -Encoding ascii
-    Set-Content -LiteralPath (Join-Path $dir 'fullchain.pem') -Value ((@($leafPem) + $chainBlocks) -join $nl) -NoNewline -Encoding ascii
-    Add-Content -LiteralPath (Join-Path $dir 'fullchain.pem') -Value '' -Encoding ascii
-    Set-Content -LiteralPath (Join-Path $dir 'privkey.pem') -Value $keyText -NoNewline -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $out 'cert.pem') -Value ($leafPem + $nl) -NoNewline -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $out 'chain.pem') -Value ($(if ($chainText) { $chainText + $nl } else { '' })) -NoNewline -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $out 'fullchain.pem') -Value ((@($leafPem) + $chainBlocks) -join $nl) -NoNewline -Encoding ascii
+    Add-Content -LiteralPath (Join-Path $out 'fullchain.pem') -Value '' -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $out 'privkey.pem') -Value $keyText -NoNewline -Encoding ascii
 
     $pfxPwd = if ($PfxPassword) { $PfxPassword } elseif ($env:TLS_PFX_PASSWORD) { $env:TLS_PFX_PASSWORD } else { '' }
     $coll = [System.Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
     [void]$coll.Add($leaf)
     foreach ($b in $chainBlocks) { [void]$coll.Add([System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem($b)) }
     $pfxBytes = $coll.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pkcs12, $pfxPwd)
-    [System.IO.File]::WriteAllBytes((Join-Path $dir 'cert.pfx'), $pfxBytes)
-    Set-Content -LiteralPath (Join-Path $dir '.renewed-at') -Value ([DateTime]::UtcNow.ToString('o')) -Encoding ascii
+    [System.IO.File]::WriteAllBytes((Join-Path $out 'cert.pfx'), $pfxBytes)
+    Set-Content -LiteralPath (Join-Path $out '.renewed-at') -Value ([DateTime]::UtcNow.ToString('o')) -Encoding ascii
 
-    if (-not (Test-NornirWindowsHost)) {
-        # Containers run as non-root users; match the renewer's permissions (dir 755, files 644).
-        & chmod 755 $dir
-        & chmod 644 (Join-Path $dir '*.pem') (Join-Path $dir 'cert.pfx')
+    if ($linux) {
+        $sh = Join-Path $out 'install.sh'
+        [System.IO.File]::WriteAllText($sh, (Get-CertificateInstallShell -StageExpr $out -Dest $dir -KeyGid $KeyGid -BackupName $bakName), [System.Text.UTF8Encoding]::new($false))
+        & sh $sh
+        if ($LASTEXITCODE -ne 0) {
+            Remove-Item -LiteralPath $out -Recurse -Force -ErrorAction SilentlyContinue
+            throw "Installing into $dir failed (exit $LASTEXITCODE); the old files are untouched unless the rename step ran."
+        }
     }
+    if ($bakName) { Write-Host "Previous files saved to $(Join-Path $dir $bakName)" }
     $days = [int]($leaf.NotAfter.ToUniversalTime() - $now).TotalDays
     Write-Host "Installed $CertName ($($dns -join ', ')), expires $($leaf.NotAfter.ToString('yyyy-MM-dd')) ($days days), chain: $($chainBlocks.Count) cert(s)." -ForegroundColor Green
     Write-Host "Set TLS_MODE=manual in host.env so the viking-certs renewer leaves these files alone." -ForegroundColor Yellow
+}
+
+function ConvertTo-MountComparablePath {
+    # Docker Desktop reports bind sources as /run/desktop/mnt/host/d/Docker/...; Windows paths are D:\Docker\...
+    param([string]$Path)
+    if (-not $Path) { return '' }
+    $p = ($Path -replace '\\', '/').TrimEnd('/')
+    $p = $p -replace '^/run/desktop/mnt/host/', '/' -replace '^/host_mnt/', '/'
+    $p = $p -replace '^([A-Za-z]):', '/$1'
+    if (Test-NornirWindowsHost) { $p = $p.ToLowerInvariant() }
+    return $p
 }
 
 function Restart-TlsReloadContainers {
     <#
     .SYNOPSIS
       Restart running containers labelled viking.tls-reload=true so they load new certificates.
+
+    .DESCRIPTION
+      With -CertDir, only containers that mount that folder (or a parent of it, such as Certs/) are restarted, so a
+      certificate installed for one name never restarts services that use another one (on the dev box, the production
+      RC1/RC2 gRPC servers carry the label but mount their own certificates).
     #>
+    param([string]$CertDir = '', [switch]$ListOnly)
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         Write-Warning 'docker CLI not found; restart the TLS services yourself.'
         $script:Rc = 0
@@ -225,7 +265,30 @@ function Restart-TlsReloadContainers {
         $script:Rc = 0
         return
     }
+    if ($CertDir) {
+        $want = ConvertTo-MountComparablePath $CertDir
+        $info = @(& docker inspect @ids | ConvertFrom-Json)
+        $keep = @($info | Where-Object {
+                @($_.Mounts | Where-Object {
+                        $src = ConvertTo-MountComparablePath $_.Source
+                        $src -and ($want -eq $src -or $want.StartsWith($src + '/'))
+                    }).Count
+            })
+        $skipped = @($info | Where-Object { $_ -notin $keep } | ForEach-Object { $_.Name.TrimStart('/') })
+        if ($skipped.Count) { Write-Host "Not restarted (they don't mount $CertDir): $($skipped -join ', ')" }
+        $ids = @($keep | ForEach-Object { $_.Id })
+        if (-not $ids.Count) {
+            Write-Host "No running tls-reload container mounts $CertDir; nothing restarted."
+            $script:Rc = 0
+            return
+        }
+    }
     $names = @(& docker inspect -f '{{.Name}}' @ids) -replace '^/', ''
+    if ($ListOnly) {
+        Write-Host "Not restarted on this host; they load the new certificate after ``stack certs reload``: $($names -join ', ')" -ForegroundColor Yellow
+        $script:Rc = 0
+        return
+    }
     Write-Host "Restarting: $($names -join ', ')"
     & docker restart @ids | Out-Null
     $script:Rc = $LASTEXITCODE
@@ -253,6 +316,50 @@ function Receive-DockerHostCertificate {
     Write-Host "[$Name] fetched $CertName into $dir"
 }
 
+function Get-CertificateInstallShell {
+    <#
+    .SYNOPSIS
+      The sh script that moves staged certificate files into a Certs/<name>/ folder on Linux through a throwaway root
+      container (see Install-PushedCertificateLinux for why). Runs as the deploy user; removes the staging folder.
+      With -BackupName it first copies the current files, as root, into <dest>/<BackupName>/ (they may be root-owned
+      and unreadable to the deploy user).
+    #>
+    param(
+        [Parameter(Mandatory)][string]$StageExpr,
+        [Parameter(Mandatory)][string]$Dest,
+        [string]$KeyGid = '',
+        [string]$BackupName = ''
+    )
+    $sh = @'
+set -eu
+stage="__STAGE__"
+dest="__DEST__"
+keygid="__KEYGID__"
+backup="__BACKUP__"
+uid="$(id -u)"; gid="$(id -g)"
+mkdir -p "$dest" 2>/dev/null || true
+docker run --rm -v "$stage":/in:ro -v "$dest":/c alpine:3.20 sh -euc '
+  order="cert.pem chain.pem cert.pfx .renewed-at privkey.pem fullchain.pem"
+  if [ -n "$4" ] && [ -f /c/fullchain.pem ]; then
+    mkdir -p "/c/$4"
+    for f in $order; do [ -f "/c/$f" ] && cp -p "/c/$f" "/c/$4/$f"; done
+  fi
+  for f in $order; do
+    [ -f "/in/$f" ] || continue
+    cp "/in/$f" "/c/.$f.push"
+    chown "$1:$2" "/c/.$f.push"; chmod 644 "/c/.$f.push"
+    case "$f" in privkey.pem|cert.pfx)
+      if [ -n "$3" ]; then chown "$1:$3" "/c/.$f.push"; chmod 640 "/c/.$f.push"; fi ;;
+    esac
+  done
+  for f in $order; do [ -f "/c/.$f.push" ] && mv -f "/c/.$f.push" "/c/$f"; done
+  chmod 755 /c
+' sh "$uid" "$gid" "$keygid" "$backup"
+rm -rf -- "${stage:?}"
+'@
+    return $sh.Replace('__STAGE__', $StageExpr).Replace('__DEST__', $Dest).Replace('__KEYGID__', $KeyGid).Replace('__BACKUP__', $BackupName).Replace("`r`n", "`n")
+}
+
 function Install-PushedCertificateLinux {
     <#
     .SYNOPSIS
@@ -277,30 +384,7 @@ function Install-PushedCertificateLinux {
     )
     $stage = '.connectomes-certs-push'
     $keyGid = if ($Target.CertKeyGid) { [int]$Target.CertKeyGid } else { '' }
-    # Runs on the target as the deploy user; the copy and renames run as root in the container.
-    $installer = @'
-set -eu
-stage="$HOME/__STAGE__"
-dest="__DEST__"
-keygid="__KEYGID__"
-uid="$(id -u)"; gid="$(id -g)"
-mkdir -p "$dest" 2>/dev/null || true
-docker run --rm -v "$stage":/in:ro -v "$dest":/c alpine:3.20 sh -euc '
-  order="cert.pem chain.pem cert.pfx .renewed-at privkey.pem fullchain.pem"
-  for f in $order; do
-    [ -f "/in/$f" ] || continue
-    cp "/in/$f" "/c/.$f.push"
-    chown "$1:$2" "/c/.$f.push"; chmod 644 "/c/.$f.push"
-    case "$f" in privkey.pem|cert.pfx)
-      if [ -n "$3" ]; then chown "$1:$3" "/c/.$f.push"; chmod 640 "/c/.$f.push"; fi ;;
-    esac
-  done
-  for f in $order; do [ -f "/c/.$f.push" ] && mv -f "/c/.$f.push" "/c/$f"; done
-  chmod 755 /c
-' sh "$uid" "$gid" "$keygid"
-rm -rf -- "${stage:?}"
-'@
-    $installer = $installer.Replace('__STAGE__', $stage).Replace('__DEST__', $RemoteDir).Replace('__KEYGID__', "$keyGid").Replace("`r`n", "`n")
+    $installer = Get-CertificateInstallShell -StageExpr "`$HOME/$stage" -Dest $RemoteDir -KeyGid "$keyGid"
     $script = Join-Path ([System.IO.Path]::GetTempPath()) "certs-push-$([guid]::NewGuid().ToString('N')).sh"
     [System.IO.File]::WriteAllText($script, $installer, [System.Text.UTF8Encoding]::new($false))
     try {
