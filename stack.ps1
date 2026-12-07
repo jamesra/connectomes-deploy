@@ -767,12 +767,23 @@ function Invoke-Doctor {
             if (-not $proxyContainer) { Write-Check WARN '[viking-proxy] macvlan overlay on, but no running proxy container to probe upstreams from' }
         }
         foreach ($u in ($upstreams | Select-Object -Unique)) {
-            if ($u -notmatch '^(?<h>[^:]+):(?<p>\d+)$' -or $Matches.h -in 'host.docker.internal', '127.0.0.1', 'localhost') { continue }
+            if ($u -notmatch '^(?<h>[^:]+):(?<p>\d+)$') { continue }
             $h = $Matches.h; $p = [int]$Matches.p
-            if ($proxyContainer) {
-                & docker exec $proxyContainer timeout 3 bash -c "exec 3<>/dev/tcp/$h/$p" 2>$null
-                if ($LASTEXITCODE -eq 0) { Write-Check OK "[viking-proxy] upstream $u reachable from $proxyContainer" }
-                else { Write-Check WARN "[viking-proxy] upstream $u did not answer within 3 s from $proxyContainer (route or ACL on the proxy's VLAN, or the service is down)" }
+            if ($p -eq 9) { continue }   # 127.0.0.1:9 and the like: a deliberate "refuse" upstream
+            # Loopback and host.docker.internal mean what nginx sees, so probe them from inside the running proxy
+            # (a dead localhost:<port> line in models.d went unreported before); without one, from this host.
+            $probeIn = $proxyContainer
+            if ($h -in 'host.docker.internal', '127.0.0.1', 'localhost') {
+                if (-not $probeIn) {
+                    $probeIn = (& docker ps --filter 'label=com.docker.compose.service=viking-proxy' --format '{{.Names}}' 2>$null |
+                            Select-Object -First 1)
+                }
+                if (-not $probeIn) { $h = '127.0.0.1' }
+            }
+            if ($probeIn) {
+                & docker exec $probeIn timeout 3 bash -c "exec 3<>/dev/tcp/$h/$p" 2>$null
+                if ($LASTEXITCODE -eq 0) { Write-Check OK "[viking-proxy] upstream $u reachable from $probeIn" }
+                else { Write-Check WARN "[viking-proxy] upstream $u did not answer within 3 s from $probeIn (route or ACL on the proxy's network, or the service is down)" }
                 continue
             }
             $tcp = [System.Net.Sockets.TcpClient]::new()
