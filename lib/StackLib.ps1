@@ -623,8 +623,23 @@ function Get-RemotePwshCommand {
     $root = $Target.Root
     $sep = if ($Target.Os -eq 'windows') { '\' } else { '/' }
     $launcher = "$root$sep" + 'stack.ps1'
-    $quoted = ($StackArgs | ForEach-Object { ConvertTo-RemoteArg $_ }) -join ' '
-    return "pwsh -NoLogo -NoProfile -File $(ConvertTo-RemoteArg $launcher) $quoted"
+    if ($Target.Os -eq 'windows') {
+        $quoted = ($StackArgs | ForEach-Object { ConvertTo-RemoteArg $_ }) -join ' '
+        return "pwsh -NoLogo -NoProfile -File $(ConvertTo-RemoteArg $launcher) $quoted"
+    }
+    # Linux: pwsh -File rejects `--` ("parameter name '' is ambiguous"), so every remote command with trailing
+    # arguments (exec -- <cmd>, model -- <args>) failed. Use -Command instead: parameter names before `--` stay bare,
+    # everything else is a single-quoted literal (so a trailing `-Force` or `-c` is a value, never stack.ps1's own
+    # parameter, and `--` itself is not needed). The whole PowerShell line is then single-quoted for the remote shell.
+    $ps = [System.Collections.Generic.List[string]]::new()
+    $ps.Add('&'); $ps.Add((ConvertTo-RemoteArg $launcher))
+    $afterDashes = $false
+    foreach ($a in $StackArgs) {
+        if (-not $afterDashes -and $a -eq '--') { $afterDashes = $true; continue }
+        if (-not $afterDashes -and $a -match '^-[A-Za-z]+$') { $ps.Add($a) } else { $ps.Add((ConvertTo-RemoteArg $a)) }
+    }
+    $line = $ps -join ' '
+    return "pwsh -NoLogo -NoProfile -Command '" + ($line -replace "'", "'\''") + "'"
 }
 
 function Invoke-Ssh {

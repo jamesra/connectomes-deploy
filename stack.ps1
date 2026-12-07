@@ -63,7 +63,8 @@
   Lines for logs (default 200).
 
 .PARAMETER Force
-  prune: actually delete. certs manual: overwrite even if the existing cert is newer.
+  prune: actually delete. certs manual: overwrite even if the existing cert is newer. model: passed on to the
+  stack's model script (viking-segmentation: allow a change that re-issues the certificate).
 
 .PARAMETER Days
   prune: age threshold in days for Work/ session folders (default 14).
@@ -389,7 +390,8 @@ function Invoke-ModelAction {
     $resultFile = [System.IO.Path]::GetTempFileName()
     $EnvMap['STACK_ACTION_RESULT'] = $resultFile
     try {
-        Invoke-PwshScript -Path $scriptPath -Arguments $Rest -EnvMap $EnvMap
+        # stack.ps1 binds -Force itself, so the model script never saw it; pass it on.
+        Invoke-PwshScript -Path $scriptPath -Arguments (@($Rest) + $(if ($Force) { @('-Force') } else { @() })) -EnvMap $EnvMap
         if ($script:Rc -ne 0) { return }
         $raw = Get-Content -LiteralPath $resultFile -Raw
         if ([string]::IsNullOrWhiteSpace($raw)) { return }   # help or dry run: nothing to start
