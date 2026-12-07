@@ -395,7 +395,11 @@ function Invoke-ModelAction {
         # Recomputed after the script ran: the generated overlay is part of the compose arguments.
         $base = Get-StackComposeBaseArgs -Entry $Entry -ExtraProfiles $Profile -Root $Root -EnvMap $EnvMap
         $services = @($result.services | Where-Object { $_ })
-        $up = @('up', '-d', '--remove-orphans') + $services
+        # Recreate the selected rows even when their compose config is unchanged: a weights file replaced in place
+        # under the same path changes nothing compose can see, and the old weights would stay in memory. Not after
+        # -Remove, where the selection is every remaining row and recreating them would interrupt unrelated models.
+        $recreate = if (@($result.removed | Where-Object { $_ }).Count) { @() } else { @('--force-recreate') }
+        $up = @('up', '-d', '--remove-orphans') + $recreate + $services
         Push-Location $Entry.RepoRoot
         try {
             Invoke-WithProcessEnv -Env $EnvMap -Script {
