@@ -56,8 +56,9 @@
   Compose service for exec/shell/logs. exec and shell default to the stack's DefaultService, or to its only service
   when it has one; with several services and no DefaultService they name the choices. logs defaults to every service.
   With up, restart or rebuild, only that service is built/recreated (--no-deps); the rest of the stack is untouched.
-  Use it after a single-file bind mount (a sidecar's script) changed on disk: a plain `docker restart` keeps the old
-  file, because git replaces the file and the container still holds the old inode.
+  Use it after a single-file bind mount (a sidecar's script) changed on disk: git replaces the file, and the running
+  container keeps the old inode until it restarts (a `docker restart` or a recreate both pick up the new file; checked
+  on Linux, 2026-12-07). `restart -Service` also logs the old console first and applies any compose change.
 
 .PARAMETER Follow
   logs -f.
