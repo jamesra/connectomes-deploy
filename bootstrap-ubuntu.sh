@@ -120,6 +120,43 @@ systemctl enable --now docker
 usermod -aG docker "$DEPLOY_USER"
 docker compose version
 
+echo "== Docker daemon defaults (log limits, address pools)"
+# Merged into daemon.json; other keys (e.g. the NVIDIA runtime) are kept, and a key already set is left alone.
+# - Log limits: without them the json-file logs of long-running containers grow until the disk fills. They apply to
+#   containers created after the daemon restarts.
+# - Address pools: networks Docker creates without a subnet come only from 172.16.0.0/12 in /24s, never 192.168.x.
+#   On 2026-12-07 a network Docker gave 192.168.0.0/20 captured the LAN's SQL server and took Identity down (James,
+#   q001096). Check that 172.16.0.0/12 isn't routed on the site's network (ip route) before relying on it.
+# Never restart the daemon under running containers: that is an outage, left to the operator.
+daemon_json=/etc/docker/daemon.json
+[[ -s $daemon_json ]] || echo '{}' > "$daemon_json"
+changed=0
+if [[ "$(jq -r '."log-opts"."max-size" // empty' "$daemon_json")" == "" ]]; then
+  jq '. + {"log-driver": (."log-driver" // "json-file"), "log-opts": ((."log-opts" // {}) + {"max-size": "50m", "max-file": "5"})}' \
+    "$daemon_json" > "$daemon_json.new" && mv "$daemon_json.new" "$daemon_json"
+  echo "   log limits: 50m x 5 per container"
+  changed=1
+else
+  echo "   $daemon_json already sets log-opts.max-size; left as is"
+fi
+if [[ "$(jq -r '."default-address-pools" // empty' "$daemon_json")" == "" ]]; then
+  jq '. + {"default-address-pools": [{"base": "172.16.0.0/12", "size": 24}]}' \
+    "$daemon_json" > "$daemon_json.new" && mv "$daemon_json.new" "$daemon_json"
+  echo "   address pools: 172.16.0.0/12 in /24s"
+  changed=1
+else
+  echo "   $daemon_json already sets default-address-pools; left as is"
+fi
+if (( changed )); then
+  if [[ -z "$(docker ps -q)" ]]; then
+    systemctl restart docker
+    echo "   daemon restarted"
+  else
+    echo "   written to $daemon_json; containers are running, so the daemon was NOT restarted."
+    echo "   They take effect after 'sudo systemctl restart docker' at a quiet moment, then each stack's 'restart'."
+  fi
+fi
+
 echo "== PowerShell 7"
 if ! command -v pwsh >/dev/null 2>&1; then
   ok=0
