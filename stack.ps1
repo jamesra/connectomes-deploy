@@ -354,6 +354,25 @@ function Confirm-BackendNetwork {
     Invoke-Docker -Arguments @('network', 'create', $net)
 }
 
+function Write-StaleServiceWarning {
+    <#
+      After `model` starts some services, warn about the stack's other running containers whose image id differs
+      from the current id of the image they are configured with (a newer build of the same tag exists), and give the
+      command that moves them. Read-only: never recreates anything. Must run with the stack's environment set.
+    #>
+    param([string[]]$Base, [string]$Stack)
+    $stale = foreach ($id in @(& docker @Base ps -q 2>$null)) {
+        $c = (& docker inspect $id 2>$null | ConvertFrom-Json)
+        if (-not $c) { continue }
+        $current = (& docker image inspect $c.Config.Image --format '{{.Id}}' 2>$null)
+        if ($current -and "$current".Trim() -ne $c.Image) { $c.Config.Labels.'com.docker.compose.service' }
+    }
+    $stale = @($stale | Where-Object { $_ } | Sort-Object -Unique)
+    if ($stale.Count) {
+        Write-Warning ("{0}: {1} still run an older build of their image. 'stack.ps1 {0} restart' moves every service to the current build (a short outage per model)." -f $Stack, ($stale -join ', '))
+    }
+}
+
 function Invoke-ModelAction {
     <#
       `model <prefix> [file]`: the stack's ModelScript updates the models table and writes
@@ -379,7 +398,10 @@ function Invoke-ModelAction {
         $up = @('up', '-d', '--remove-orphans') + $services
         Push-Location $Entry.RepoRoot
         try {
-            Invoke-WithProcessEnv -Env $EnvMap -Script { Invoke-Docker -Arguments (@($base) + $up); $script:lastCode = $script:Rc }
+            Invoke-WithProcessEnv -Env $EnvMap -Script {
+                Invoke-Docker -Arguments (@($base) + $up); $script:lastCode = $script:Rc
+                if ($script:lastCode -eq 0) { Write-StaleServiceWarning -Base $base -Stack $Entry.Key }
+            }
         }
         finally { Pop-Location }
         $script:Rc = $script:lastCode
