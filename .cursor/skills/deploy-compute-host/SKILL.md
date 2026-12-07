@@ -52,7 +52,8 @@ pwsh /srv/connectomes-deploy/Initialize-DockerHost.ps1 -Root /srv/docker -Role c
   go stale: `diff` them against the current `example.*` templates.
 - `host.env`: `VIKING_DOMAIN=connectomes.pitt.edu` (NOT the host label: `build.` made every name and the
   certificate folder wrong), `NORNIR_DOCKER_HOST_STACKS` listing only what runs here, `TLS_MODE=manual`,
-  `VIKING_COMPUTE_HOST`/`VIKING_IIS_HOST` empty (web-host settings).
+  `VIKING_COMPUTE_HOST`/`VIKING_IIS_HOST` empty (web-host settings). Published model rows then need
+  `SEGMENTATION_UPSTREAM_HOST` (this host as the web proxy reaches it) in the segmentation run env.
 - `stack doctor` is the gate. Fix every `[FAIL]`; WARN lines for names of stacks that run elsewhere go away when
   they are removed from `NORNIR_DOCKER_HOST_STACKS`.
 

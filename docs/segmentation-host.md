@@ -110,7 +110,9 @@ In `/srv/docker/Run/_host/host.env`:
 - `VIKING_DOMAIN=connectomes.pitt.edu`
 - `TLS_MODE=manual` (this host receives the certificate from `web`; it does not request one)
 
-Leave `VIKING_COMPUTE_HOST` and `VIKING_IIS_HOST` empty: they are web-host settings.
+Leave `VIKING_COMPUTE_HOST` and `VIKING_IIS_HOST` empty: they are web-host settings. A model row with
+`network: published` then needs `SEGMENTATION_UPSTREAM_HOST` in the segmentation run env (5b): this host's name or
+address as the web host's proxy reaches it. `rebuild-and-start.ps1` refuses a published row without it.
 
 ### 5b. Segmentation settings
 
