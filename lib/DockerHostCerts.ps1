@@ -253,6 +253,69 @@ function Receive-DockerHostCertificate {
     Write-Host "[$Name] fetched $CertName into $dir"
 }
 
+function Install-PushedCertificateLinux {
+    <#
+    .SYNOPSIS
+      Put pushed certificate files into Certs/<name>/ on a Linux target, even when the target's viking-certs made
+      them root-owned.
+
+    .DESCRIPTION
+      Called by Send-DockerHostCertificate. A manual-mode viking-certs on the target runs as root: it replaces
+      cert.pfx by mv and, with TLS_KEY_GID, chowns privkey.pem to 0:<gid>, so a plain scp by the deploy user failed
+      on the second push ("Permission denied") and could leave a new fullchain.pem beside the old privkey.pem.
+      Instead the files go to a staging folder in the deploy user's home, and a throwaway root container copies each
+      to a temporary name in the target folder and renames them all into place (privkey.pem and fullchain.pem last,
+      back to back, so the renewer's next poll sees a matching pair). Owner is the deploy user, mode 644 (as before:
+      services running as another uid read the key); with CertKeyGid the key files (privkey.pem, cert.pfx) get group
+      CertKeyGid, mode 640 (the renewer's TLS_KEY_GID rule, Viking 89fa59b0). The staging folder is removed afterwards.
+    #>
+    param(
+        [Parameter(Mandatory)][hashtable]$Target,
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string[]]$Files,
+        [Parameter(Mandatory)][string]$RemoteDir
+    )
+    $stage = '.connectomes-certs-push'
+    $keyGid = if ($Target.CertKeyGid) { [int]$Target.CertKeyGid } else { '' }
+    # Runs on the target as the deploy user; the copy and renames run as root in the container.
+    $installer = @'
+set -eu
+stage="$HOME/__STAGE__"
+dest="__DEST__"
+keygid="__KEYGID__"
+uid="$(id -u)"; gid="$(id -g)"
+mkdir -p "$dest" 2>/dev/null || true
+docker run --rm -v "$stage":/in:ro -v "$dest":/c alpine:3.20 sh -euc '
+  order="cert.pem chain.pem cert.pfx .renewed-at privkey.pem fullchain.pem"
+  for f in $order; do
+    [ -f "/in/$f" ] || continue
+    cp "/in/$f" "/c/.$f.push"
+    chown "$1:$2" "/c/.$f.push"; chmod 644 "/c/.$f.push"
+    case "$f" in privkey.pem|cert.pfx)
+      if [ -n "$3" ]; then chown "$1:$3" "/c/.$f.push"; chmod 640 "/c/.$f.push"; fi ;;
+    esac
+  done
+  for f in $order; do [ -f "/c/.$f.push" ] && mv -f "/c/.$f.push" "/c/$f"; done
+  chmod 755 /c
+' sh "$uid" "$gid" "$keygid"
+rm -rf -- "${stage:?}"
+'@
+    $installer = $installer.Replace('__STAGE__', $stage).Replace('__DEST__', $RemoteDir).Replace('__KEYGID__', "$keyGid").Replace("`r`n", "`n")
+    $script = Join-Path ([System.IO.Path]::GetTempPath()) "certs-push-$([guid]::NewGuid().ToString('N')).sh"
+    [System.IO.File]::WriteAllText($script, $installer, [System.Text.UTF8Encoding]::new($false))
+    try {
+        Invoke-Ssh -Target $Target -Command "rm -rf -- `"`$HOME/$stage`" && mkdir -m 700 `"`$HOME/$stage`""
+        if ($script:Rc -ne 0) { throw "[$Name] could not create the staging folder ~/$stage" }
+        $scpArgs = @('-p', '-q') + @($Target.SshOptions | Where-Object { $_ }) + @($Files) + @($script) + @("$($Target.Ssh):$stage/")
+        Write-Host "[$Name] scp $(Split-Path -Leaf $RemoteDir) -> ~/$stage, then install into $RemoteDir"
+        & scp @scpArgs
+        if ($LASTEXITCODE -ne 0) { throw "[$Name] scp to ~/$stage failed" }
+        Invoke-Ssh -Target $Target -Command "sh `"`$HOME/$stage/$(Split-Path -Leaf $script)`""
+        if ($script:Rc -ne 0) { throw "[$Name] installing the certificate into $RemoteDir failed (exit $($script:Rc)); the old files are untouched unless the rename step ran" }
+    }
+    finally { Remove-Item -LiteralPath $script -Force -ErrorAction SilentlyContinue }
+}
+
 function Send-DockerHostCertificate {
     <#
     .SYNOPSIS
@@ -271,27 +334,15 @@ function Send-DockerHostCertificate {
     $remoteRoot = ($Target.Root -replace '\\', '/').TrimEnd('/')
     $remoteDir = "$remoteRoot/Certs/$CertName"
     if ($Target.Os -eq 'windows') {
-        $mk = "New-Item -ItemType Directory -Force -Path '$remoteDir' | Out-Null"
+        Invoke-Ssh -Target $Target -Command "New-Item -ItemType Directory -Force -Path '$remoteDir' | Out-Null"
+        if ($script:Rc -ne 0) { throw "[$Name] could not create $remoteDir" }
+        $scpArgs = @('-p', '-q') + @($Target.SshOptions | Where-Object { $_ }) + @($files) + @("$($Target.Ssh):$remoteDir/")
+        Write-Host "[$Name] scp $CertName -> $remoteDir"
+        & scp @scpArgs
+        if ($LASTEXITCODE -ne 0) { throw "[$Name] scp failed" }
     }
     else {
-        $mk = "mkdir -p '$remoteDir' && chmod 755 '$remoteDir'"
-    }
-    Invoke-Ssh -Target $Target -Command $mk
-    if ($script:Rc -ne 0) { throw "[$Name] could not create $remoteDir" }
-    $scpArgs = @('-p', '-q') + @($Target.SshOptions | Where-Object { $_ }) + @($files) + @("$($Target.Ssh):$remoteDir/")
-    Write-Host "[$Name] scp $CertName -> $remoteDir"
-    & scp @scpArgs
-    if ($LASTEXITCODE -ne 0) { throw "[$Name] scp failed" }
-    # Optional CertKeyGid on the target: a service there runs as another user (viking-segmentation: uid/gid 1001),
-    # so make the files that hold the key (privkey.pem, and cert.pfx, which has no password) owner deploy user, group
-    # CertKeyGid, mode 640. Same rule as the renewer's TLS_KEY_GID (Viking 89fa59b0). The deploy user is usually not
-    # in that group, so a throwaway container does the chown; the uid is the deploy user's, read on the host.
-    if ($Target.Os -ne 'windows' -and $Target.CertKeyGid) {
-        $gid = [int]$Target.CertKeyGid
-        $fix = "uid=`$(id -u) && docker run --rm -v '$remoteDir':/c alpine:3.20 sh -c " +
-            "`"for f in /c/privkey.pem /c/cert.pfx; do [ -f \`$f ] || continue; chown `$uid:$gid \`$f && chmod 640 \`$f || exit 1; done`""
-        Invoke-Ssh -Target $Target -Command $fix
-        if ($script:Rc -ne 0) { throw "[$Name] could not set privkey.pem and cert.pfx to group $gid, mode 640" }
+        Install-PushedCertificateLinux -Target $Target -Name $Name -Files $files -RemoteDir $remoteDir
     }
     # A running viking-certs there (manual mode) notices the new PEMs and restarts the TLS containers itself within
     # its cycle; reloading here as well restarted them twice. Leave it to the renewer.
