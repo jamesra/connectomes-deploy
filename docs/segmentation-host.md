@@ -240,8 +240,8 @@ On `compute`, stop the old default server:
   `targets.psd1`.
 - **The v3 / v4 / sem-v1 models stay on `compute`:** stop only the default server with
   `docker stop viking-segmentation-segmentation-server-1`. A later `stack viking-segmentation up` or
-  `restart` on `compute` starts it again, so stop it again after one. `viking-proxy` keeps sending the
-  model hostnames to `VIKING_COMPUTE_HOST` as before.
+  `restart` on `compute` starts it again, so stop it again after one. `viking-proxy` keeps routing the
+  model hostnames by `models.d/segmentation.map`, which `stack viking-segmentation model` writes.
 
 ## More models
 
