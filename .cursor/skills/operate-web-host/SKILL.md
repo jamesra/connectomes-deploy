@@ -8,6 +8,13 @@ description: Operate the running web host HypV1 (viking-proxy, viking-certs behi
 Written by the HypV1 host session from its own history (2026-11-21). HypV1 cannot push: repo changes go to the
 dispatcher or the dev box for commit. On the host, only fast-forward pulls and edits to `host.env` and `Run/` files.
 
+## What runs on HypV1
+
+- viking-proxy on 10.227.66.253; viking-identity on 10.227.66.254 (a placeholder on an empty throwaway SQL, `Run/`
+  overlay); a .251 nginx stand-in for the balancer monitors (keep until 2026-12-12, #116); viking-docs served through
+  `VIKING_UPSTREAM_DEFAULT`/landing.
+- Balancer SNAT sources: 10.250.242.135-.138. `stack doctor` baseline: "All checks passed".
+
 ## Pitt load balancer (TLS passthrough since 2026-12-04)
 
 - The balancer (10.250.242.7/.8) now passes TLS straight through; it no longer terminates it. Each public IP goes to
@@ -31,9 +38,12 @@ dispatcher or the dev box for commit. On the host, only fast-forward pulls and e
 - The host cannot reach its own macvlan IPs. Test from inside the proxy (its image has curl):
   `docker exec viking-proxy-viking-proxy-1 curl -s -o /dev/null -w '%{http_code}' --resolve <name>:443:10.227.66.253 https://<name>/`
 - Upstream directly: `curl -k https://10.227.66.252/`.
-- A check from inside campus does not prove off-campus access. Check public DNS with `dig @8.8.8.8 <name>`; a public
-  record pointing at a private address (10.x, 172.16-31.x, 192.168.x) is unreachable off campus. Say which vantage
-  point each check ran from.
+- With a macvlan as a container's gateway endpoint, Docker publishes no host ports: test it on its LAN IP (identity:
+  10.227.66.254:443/5001/6001), never the host IP.
+- A check from inside campus does not prove off-campus access. Check public DNS first with `dig @8.8.8.8 <name>`: a
+  name with no record (annotation, corrections) is unreachable, whatever `--resolve` to .91 shows, and a record
+  pointing at a private address (10.x, 172.16-31.x, 192.168.x) is unreachable off campus. Say which vantage point
+  each check ran from.
 
 ## Certificates and keys
 
@@ -46,8 +56,9 @@ dispatcher or the dev box for commit. On the host, only fast-forward pulls and e
 
 ## Image updates and security patches
 
-- After pulling a floating tag (`nginx:stable`, `:latest`), `stack <s> up` can leave the container running on the old
-  image. Use `stack <s> restart` (force-recreates), then confirm with `docker inspect <c> --format '{{.Image}}'`.
+- After pulling a floating tag, force-recreate: `stack <s> restart [-Service <svc>]` (`up` can keep the old image).
+  `stack <s> model` warns about services still on an old image.
+- Single-file bind mounts keep the old inode after a git pull, so a restart doesn't load the new file: mount folders.
 - Don't run raw `docker compose` for stack-managed services: `stack.ps1` exports `STACK_DATA_DIR`,
   `DOCKER_CERTS_DIR` and other required variables.
 - Before restarting for a security patch, read the vendor advisory ("Not vulnerable" column; nginx:

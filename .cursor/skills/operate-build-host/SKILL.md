@@ -12,6 +12,9 @@ Each rule: what to do, then why.
   dashboard's network for MQTT, so the dashboard must be up first.
 - Run `ListAgents` again before messaging anyone. Local session addresses (uds sockets) change on reboot; old ones fail.
 - Tell every job owner the container restarted; their in-flight runs died and they resume them.
+- Check `findmnt -t cifs` first: the host CIFS units (`x-systemd.mount-timeout=30`) have timed out at boot every
+  time so far. James runs `sudo systemctl start <unit>.mount`. A share that was offline when nornir-build was created
+  stays offline inside it until the next recreate.
 
 ## NAS address change (e.g. storage3 .236 -> .233)
 - Change both places: `Run/nornir-net-mounts/net-mounts/nas-mounts.tsv` (container) and `/etc/fstab` (host; the
@@ -45,3 +48,6 @@ Each rule: what to do, then why.
 - Never `pkill -f <pattern>` from a shell whose command line contains the pattern: it kills that shell (exit 143/144).
   Kill by PID, or bracket one letter (`pgrep -f 'resource_trac[k]er'`).
 - Yes/no checks use `grep -q`; `$(... | grep -c x || echo 0)` yields "0\n0" on no match.
+- `docker exec` failing with "current working directory is outside of container mount namespace root": the
+  `/workspace` host folder was removed. Use `docker exec -w / ...` until the container is recreated.
+- Nornir volume logs are `<vol>/Logs/*.txt`, not `*.log`: log greps must include `*.txt`.
