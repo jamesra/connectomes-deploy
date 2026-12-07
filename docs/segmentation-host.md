@@ -252,6 +252,10 @@ stack viking-segmentation model v5 v5/serve_epoch4.pt      # weights in a subfol
 stack viking-segmentation model -Remove v3                 # delete it
 ```
 
+`model <prefix>` always recreates that row's container, so weights replaced in place under the same file name are
+loaded too. Other rows keep running; if they run an older build of the image, `model` names them and
+`stack viking-segmentation restart` moves them.
+
 Each row becomes `<prefix>.segmentation.<domain>`. That has two labels, so `*.<domain>` does not cover it: ask for
 `*.segmentation.<domain>` as an extra name on the certificate (with `<domain>` and `*.<domain>`) and install the issued
 files with `stack certs manual`. In `letsencrypt` mode a wildcard cannot be validated, so each name is listed instead
