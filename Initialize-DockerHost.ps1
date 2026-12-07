@@ -211,6 +211,21 @@ Set-EnvFileDefault $layout.HostEnv 'DEPLOY_REPO_ROOT_HOST' $DeployRoot -AppendIf
 Set-EnvFileDefault $layout.HostEnv 'NORNIR_REPO_ROOT_HOST' $NornirRepoRoot -AppendIfMissing
 Set-EnvFileDefault $layout.HostEnv 'VIKING_REPO_ROOT_HOST' $VikingRepoRoot -AppendIfMissing
 Set-EnvFileDefault $layout.HostEnv 'NORNIR_DOCKER_HOST_STACKS' ($Stacks -join ',')
+# Stacks named with -Stacks that an existing list lacks are appended (never removed), so adding a stack to a running
+# host needs no hand edit. A preset (-Role) only fills an empty list.
+if ($PSBoundParameters.ContainsKey('Stacks') -and (Test-Path -LiteralPath $layout.HostEnv)) {
+    $hsLines = @(Get-Content -LiteralPath $layout.HostEnv)
+    $hsIdx = @(0..($hsLines.Count - 1) | Where-Object { $hsLines[$_] -match '^\s*NORNIR_DOCKER_HOST_STACKS\s*=' }) | Select-Object -First 1
+    if ($null -ne $hsIdx) {
+        $hsHave = @((($hsLines[$hsIdx] -replace '^\s*NORNIR_DOCKER_HOST_STACKS\s*=\s*', '').Trim('"', "'", ' ') -split '[,\s]+') | Where-Object { $_ })
+        $hsAdd = @($Stacks | Where-Object { $_ -and $_ -notin $hsHave })
+        if ($hsHave.Count -and $hsAdd.Count) {
+            $hsLines[$hsIdx] = 'NORNIR_DOCKER_HOST_STACKS=' + ((@($hsHave) + @($hsAdd)) -join ',')
+            Set-Content -LiteralPath $layout.HostEnv -Value $hsLines -Encoding utf8
+            Write-Host "  added    $($hsAdd -join ', ') to NORNIR_DOCKER_HOST_STACKS"
+        }
+    }
+}
 if ($WithTargets -or $Role -eq 'dev') { Copy-IfMissing (Join-Path $hostTemplates 'example.targets.psd1') $layout.Targets }
 
 Write-Host 'Stack files:'

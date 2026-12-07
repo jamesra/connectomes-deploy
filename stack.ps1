@@ -320,10 +320,18 @@ function Test-StackHealth {
         Write-Host ("  health {0} (in {1}) -> {2}" -f $url, $c, $code) -ForegroundColor ($(if ($ok) { 'Green' } else { 'Red' }))
         return $ok
     }
+    # Name the address the URL's host resolved to: on a host taking over a stack, a public name still reaches the old
+    # host until the switch, so a green check may describe the other machine.
+    $via = ''
+    try {
+        $h = ([Uri]$url).Host
+        if ($h -notmatch '^[\d.]+$|^\[') { $via = " via $(@([System.Net.Dns]::GetHostAddresses($h) | Select-Object -First 1).IPAddressToString)" }
+    }
+    catch { }
     try {
         $r = Invoke-WebRequest -Uri $url -SkipCertificateCheck -TimeoutSec 8 -MaximumRedirection 0 -SkipHttpErrorCheck
         $ok = $r.StatusCode -lt 500
-        Write-Host ("  health {0} -> {1}" -f $url, $r.StatusCode) -ForegroundColor ($(if ($ok) { 'Green' } else { 'Red' }))
+        Write-Host ("  health {0}{1} -> {2}" -f $url, $via, $r.StatusCode) -ForegroundColor ($(if ($ok) { 'Green' } else { 'Red' }))
         return $ok
     }
     catch {
@@ -927,7 +935,14 @@ function Copy-SharedSecret {
     if (-not $From -or -not $To) { throw 'secrets copy needs -From <target> and -To <target> (use local for this machine).' }
     if ($From -eq $To) { throw '-From and -To are the same target.' }
     $v = if ($From -eq 'local') { (Read-HostEnv -Root $Root)[$k] } else { Invoke-TargetSecretRead -Target $From -Key $k }
-    if (Test-PlaceholderValue $v) { throw "$k is not set on $From (run stack.ps1 secrets new viking-identity there first)." }
+    if (Test-PlaceholderValue $v) {
+        # Only keys viking-identity generates can be made with `secrets new`; others (e.g. the annotation server's
+        # copy of Identity's API secret) are set by hand, and a fresh value would break the pairing.
+        $idEntry = $script:Registry['viking-identity']
+        $generated = $idEntry -and ($k -in @(@($idEntry.Required) + @($idEntry.GeneratedSecrets)))
+        $hint = if ($generated) { 'run stack.ps1 secrets new viking-identity there first' } else { "set it by hand in $From's Run/_host/secrets/secrets.env; viking-identity does not generate it" }
+        throw "$k is not set on $From ($hint)."
+    }
     if ($To -eq 'local') {
         $path = (Get-DockerHostLayout -Root $Root).HostSecretsEnv
         if (-not (Set-EnvFileValue -Path $path -Key $k -Value $v)) { Add-SecretLines -Path $path -Lines @("$k=$v") -Origin "stack.ps1 secrets copy from $From" }
