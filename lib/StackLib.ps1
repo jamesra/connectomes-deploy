@@ -264,6 +264,31 @@ function Get-StackRegistryHelp {
     return ($lines -join [Environment]::NewLine)
 }
 
+function Get-CertificateHostnames {
+    <#
+    .SYNOPSIS
+      The names this host's certificate must cover: TLS_HOSTNAMES when set, else every VIKING_HOSTNAME_*, plus the
+      names other stacks drop into viking-certs' names.d/*.names.
+
+    .DESCRIPTION
+      Mirrors Viking Servers/certbot/renew-loop.sh refresh_hostnames: '#' starts a comment, names are separated by
+      whitespace, duplicates are dropped. Callers: `doctor` (TLS check) and `certs status`/`certs manual`. Wildcard
+      coverage (v3.segmentation.<domain> under *.segmentation.<domain>) is left to Test-DockerHostCertificate.
+    #>
+    param([Parameter(Mandatory)][hashtable]$Env, [string]$Root = '')
+    $names = @((Get-VikingHostnameDefaults -Env $Env).Values)
+    if ($Env['TLS_HOSTNAMES']) { $names = @($Env['TLS_HOSTNAMES'] -split '[,\s]+' | Where-Object { $_ }) }
+    $namesDir = Join-DockerHostPath (Get-StackDirs -Stack 'viking-certs' -Root $Root).Data 'names.d'
+    if (Test-Path -LiteralPath $namesDir) {
+        foreach ($f in (Get-ChildItem -LiteralPath $namesDir -Filter '*.names' -File)) {
+            foreach ($line in (Get-Content -LiteralPath $f.FullName)) {
+                $names += @(($line -replace '#.*', '') -split '\s+' | Where-Object { $_ })
+            }
+        }
+    }
+    return @($names | Where-Object { $_ } | Select-Object -Unique)
+}
+
 function Get-VikingHostnameDefaults {
     <#
     .SYNOPSIS

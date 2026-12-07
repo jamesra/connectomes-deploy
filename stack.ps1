@@ -715,9 +715,7 @@ function Invoke-Doctor {
 
     if ($needsTls) {
         $envMap = Get-StackEnvironment -Entry $script:Registry[@($stacks | Where-Object { $script:Registry.Contains($_) })[0]] -Root $Root
-        $names = @((Get-VikingHostnameDefaults -Env $envMap).Values)
-        # Same rule as `certs status`: TLS_HOSTNAMES, when set, is the list this host's certificate must cover.
-        if ($envMap['TLS_HOSTNAMES']) { $names = @($envMap['TLS_HOSTNAMES'] -split '[,\s]+' | Where-Object { $_ }) }
+        $names = Get-CertificateHostnames -Env $envMap -Root $Root
         foreach ($c in (Test-DockerHostCertificate -CertsDir $script:Layout.Certs -CertName $envMap['TLS_CERT_NAME'] -Hostnames $names)) {
             Write-Check $c.Status $c.Message
         }
@@ -981,8 +979,7 @@ function Invoke-CertsTool {
     elseif (-not $envMap['TLS_CERT_NAME'] -and $envMap['VIKING_DOMAIN']) { $envMap['TLS_CERT_NAME'] = $envMap['VIKING_DOMAIN'] }
     $certName = $envMap['TLS_CERT_NAME']
     if (-not $certName) { throw 'TLS_CERT_NAME (or VIKING_DOMAIN) must be set in host.env' }
-    $names = @((Get-VikingHostnameDefaults -Env $envMap).Values)
-    if ($envMap['TLS_HOSTNAMES']) { $names = @($envMap['TLS_HOSTNAMES'] -split '[,\s]+' | Where-Object { $_ }) }
+    $names = Get-CertificateHostnames -Env $envMap -Root $Root
     switch ($act) {
         'status' {
             foreach ($c in (Test-DockerHostCertificate -CertsDir $script:Layout.Certs -CertName $certName -Hostnames $names)) { Write-Check $c.Status $c.Message }
