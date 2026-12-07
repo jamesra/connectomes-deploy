@@ -1072,6 +1072,11 @@ if ($StackActions -contains $Stack -and $Action -and ($script:Registry.Contains(
 }
 
 # Remote dispatch (tunnel is local-side ssh; certs push runs here and reaches out itself).
+# -Root names a layout on this machine; the remote side uses its own (targets.psd1 Root), so the pair silently checked
+# the remote host's live files. Refuse it rather than guess which one was meant.
+if ($Target -and $script:Bound.ContainsKey('Root') -and -not ($Stack -eq 'certs' -and $Action -eq 'push')) {
+    throw "-Root and -Target together: -Root is a layout on this machine, but -Target runs on the target with its own Root (targets.psd1). Drop one."
+}
 if ($Target -and -not ($Stack -eq 'certs' -and $Action -eq 'push')) {
     $script:Rc = 0
     if ($Stack -eq 'tunnel') { Start-Tunnel } else { Invoke-OnTargets }
