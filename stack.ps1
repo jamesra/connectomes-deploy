@@ -813,16 +813,19 @@ function Invoke-Doctor {
         # Segmentation ports published on all host addresses are open to anyone who can route to the host unless
         # DOCKER-USER filters them. Those rules live only in the host's iptables (no backup re-creates them), so check
         # after every rebuild. A macvlan endpoint publishes nothing and is not affected.
-        $segPorts = @(& docker ps --format '{{.Ports}}' 2>$null | ForEach-Object { [regex]::Matches("$_", '(?:0\.0\.0\.0|\[::\]|:::):(\d+)->') | ForEach-Object { [int]$_.Groups[1].Value } } |
-                Where-Object { $_ -ge 40443 -and $_ -le 40447 } | Select-Object -Unique)
+        # Every port a segmentation container publishes (model rows take ports from 40445 upward, without a limit).
+        $segPorts = @(& docker ps --format '{{.Names}}|{{.Ports}}' 2>$null | Where-Object { $_ -match '^[^|]*segmentation[^|]*\|' } |
+                ForEach-Object { [regex]::Matches("$_", '(?:0\.0\.0\.0|\[::\]|:::):(\d+)->') | ForEach-Object { [int]$_.Groups[1].Value } } |
+                Select-Object -Unique)
         if ($segPorts.Count) {
             $chain = & sudo -n iptables -S DOCKER-USER 2>$null
             if ($LASTEXITCODE -ne 0) {
                 Write-Check WARN "segmentation ports $($segPorts -join ', ') are published on all addresses; could not read DOCKER-USER (needs sudo): confirm they are filtered"
             }
             else {
-                # --dport 40443, --dports 40443,40444 or 40443:40447
-                $covered = foreach ($m in [regex]::Matches(($chain -join "`n"), '--dports?\s+(\S+)')) {
+                # --dport 40443, --dports 40443,40444 or 40443:40447, and conntrack --ctorigdstport (the form the
+                # ports-and-remote-access docs use, matching the port before Docker's DNAT).
+                $covered = foreach ($m in [regex]::Matches(($chain -join "`n"), '--(?:dports?|ctorigdstport)\s+(\S+)')) {
                     foreach ($part in ($m.Groups[1].Value -split ',')) {
                         $a, $b = $part -split ':'; if (-not $b) { $b = $a }
                         if ($a -match '^\d+$' -and $b -match '^\d+$') { [int]$a..[int]$b }
