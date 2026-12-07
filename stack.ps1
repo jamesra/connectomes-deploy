@@ -26,14 +26,16 @@
   tool verb: list, doctor, certs, tunnel, prune, secrets, targets.
 
 .PARAMETER Action
-  For stacks: up, down, restart, rebuild, build, pull, push, logs, ps, status, exec, shell, config,
+  For stacks: up, down, restart, rebuild, build, pull, push, logs, ps, status, exec, shell, config (-Render prints it),
+  env (each variable's name with set/empty, from the rendered config and from the running container; never values),
   and model for stacks with a models table (viking-segmentation): `model <prefix> <file>` adds or
   changes a server, `model <prefix>` recreates it, `model -Remove <prefix>` deletes it.
   For `certs`: status, manual, letsencrypt, acme-eab, reissue (new key now, then revoke the old certificate; after a
   key leak), push, reload, install-iis.
   For `secrets`: new (generate a stack's empty secrets; shared VIKING_*_CLIENT_SECRET keys go in the host
   secrets.env, which every stack reads), copy (`secrets copy <KEY> -From <target> -To <target>`: move one
-  shared client secret to the host that runs its consumer; `local` names this machine).
+  shared client secret to the host that runs its consumer; `local` names this machine), list (`secrets list
+  [<stack>]`: key names in the host secrets.env and the stack's env files with set, empty or placeholder; never values).
 
 .PARAMETER Target
   Remote target key from Run/_host/targets.psd1, or `all` for every target. Omit for this machine.
@@ -61,7 +63,19 @@
   logs -f.
 
 .PARAMETER Tail
-  Lines for logs (default 200).
+  Lines for logs (default 200). logs always prints timestamps.
+
+.PARAMETER Since
+  logs: only lines from this time on (compose --since: 2026-12-07T14:20:00Z, or relative such as 30m or 2h). With
+  -Until, saves an incident's window: `stack viking-identity logs -Since 2026-12-07T14:15Z -Until 2026-12-07T15:00Z -Tail 100000`.
+
+.PARAMETER Until
+  logs: only lines before this time (compose --until; same formats as -Since).
+
+.PARAMETER Render
+  config: print the rendered compose configuration (JSON) instead of only validating it. Values of variables whose
+  names look secret (SECRET, TOKEN, PASSWORD, KEY, PWD) and passwords inside connection strings are replaced by
+  <set> or <empty>.
 
 .PARAMETER Force
   prune: actually delete. certs manual: overwrite even if the existing cert is newer. model: passed on to the
@@ -126,6 +140,9 @@ param(
     [string]$PfxPassword = '',
     [string]$From = '',
     [string]$To = '',
+    [string]$Since = '',
+    [string]$Until = '',
+    [switch]$Render,
     [Parameter(Position = 2, ValueFromRemainingArguments = $true)][string[]]$Rest = @()
 )
 
@@ -138,7 +155,7 @@ $script:HostEnv = Read-HostEnv -Root $Root
 $script:Registry = Import-StackRegistry -HostEnv $script:HostEnv
 
 $ToolVerbs = @('list', 'doctor', 'certs', 'tunnel', 'prune', 'secrets', 'targets')
-$StackActions = @('up', 'down', 'restart', 'rebuild', 'build', 'pull', 'push', 'logs', 'ps', 'status', 'exec', 'shell', 'config', 'deploy', 'model')
+$StackActions = @('up', 'down', 'restart', 'rebuild', 'build', 'pull', 'push', 'logs', 'ps', 'status', 'exec', 'shell', 'config', 'env', 'deploy', 'model')
 
 #region remote
 
@@ -150,6 +167,7 @@ function Get-ForwardedArgs {
     $named = [ordered]@{
         Profile = $Profile; Service = $Service; Tail = $Tail; Days = $Days
         Cert = $Cert; Key = $Key; Chain = $Chain; PfxPassword = $PfxPassword
+        Since = $Since; Until = $Until
     }
     foreach ($k in $named.Keys) {
         if (-not $script:Bound.ContainsKey($k)) { continue }
@@ -159,6 +177,7 @@ function Get-ForwardedArgs {
     }
     if ($Follow) { $out.Add('-Follow') }
     if ($Force) { $out.Add('-Force') }
+    if ($Render) { $out.Add('-Render') }
     if ($Rest.Count) { $out.Add('--'); foreach ($r in $Rest) { $out.Add($r) } }
     return , $out.ToArray()
 }
@@ -269,8 +288,12 @@ function Get-HostStackKeys {
     if ([string]::IsNullOrWhiteSpace($raw)) {
         throw "NORNIR_DOCKER_HOST_STACKS is empty in $($script:Layout.HostEnv); list the stacks this host runs (comma separated)."
     }
+    # `none`: an operator machine (Initialize-DockerHost -Role operator) that runs no stacks and deploys to targets.
+    if ($raw.Trim() -eq 'none') { return @() }
     return @($raw -split '[,\s]+' | Where-Object { $_ })
 }
+
+function Test-OperatorHost { return "$($script:HostEnv['NORNIR_DOCKER_HOST_STACKS'])".Trim() -eq 'none' }
 
 function Get-Entry {
     param([string]$Key)
@@ -442,10 +465,87 @@ function Invoke-ModelAction {
     finally { Remove-Item -LiteralPath $resultFile -Force -ErrorAction SilentlyContinue }
 }
 
+function Get-LogsOptions {
+    <# logs options shared by compose and plain-container stacks: tail, timestamps, an optional time window, follow. #>
+    $o = @('--tail', "$Tail", '--timestamps')
+    if ($Since) { $o += @('--since', $Since) }
+    if ($Until) { $o += @('--until', $Until) }
+    if ($Follow) { $o += '-f' }
+    return , $o
+}
+
+$script:SecretNamePattern = '(?i)(SECRET|TOKEN|PASSWORD|PASSWD|PWD|APIKEY|API_KEY|PRIVATE|(^|_)KEY$)'
+
+function Get-PresenceLabel {
+    param($Value)
+    if ($null -eq $Value -or "$Value" -eq '') { return '<empty>' }
+    if (Test-PlaceholderValue "$Value") { return '<placeholder>' }
+    return '<set>'
+}
+
+function Hide-ComposeSecrets {
+    <# Replace secret-looking environment values in a parsed `compose config --format json`; returns the object. #>
+    param($Config)
+    foreach ($svc in @($Config.services.PSObject.Properties)) {
+        $env = $svc.Value.environment
+        if (-not $env) { continue }
+        foreach ($p in @($env.PSObject.Properties)) {
+            if ($p.Name -match $script:SecretNamePattern) { $p.Value = Get-PresenceLabel $p.Value }
+            elseif ("$($p.Value)" -match '(?i)(password|pwd)\s*=') { $p.Value = "$($p.Value)" -replace '(?i)((?:password|pwd)\s*=)[^;]*', '$1<hidden>' }
+        }
+    }
+    return $Config
+}
+
+function Show-ComposeRendered {
+    <# config -Render and env: the stack's compose config as compose renders it with stack.ps1's environment. #>
+    param([hashtable]$Entry, [hashtable]$EnvMap, [string[]]$Base, [string]$Act)
+    Push-Location $Entry.RepoRoot
+    try { $json = Invoke-WithProcessEnv -Env $EnvMap -Script { & docker @Base config --format json 2>&1 } }
+    finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { Write-Host ($json | Out-String) -ForegroundColor Red; $script:Rc = 1; return }
+    $cfg = Hide-ComposeSecrets (($json | Out-String) | ConvertFrom-Json)
+    if ($Act -eq 'config') { $cfg | ConvertTo-Json -Depth 30 | Write-Output; $script:Rc = 0; return }
+
+    # env: one row per variable and service, configured vs running, never values.
+    $rows = [System.Collections.Generic.List[object]]::new()
+    foreach ($svc in @($cfg.services.PSObject.Properties)) {
+        if ($Service -and $svc.Name -ne $Service) { continue }
+        $configured = @{}
+        if ($svc.Value.environment) { foreach ($p in $svc.Value.environment.PSObject.Properties) { $configured[$p.Name] = $p.Value } }
+        $running = $null
+        Push-Location $Entry.RepoRoot
+        try { $cid = Invoke-WithProcessEnv -Env $EnvMap -Script { & docker @Base ps -q $svc.Name 2>$null | Select-Object -First 1 } }
+        finally { Pop-Location }
+        if ($cid) {
+            $running = @{}
+            foreach ($line in @((& docker inspect $cid | ConvertFrom-Json)[0].Config.Env)) {
+                $i = "$line".IndexOf('='); if ($i -gt 0) { $running["$line".Substring(0, $i)] = "$line".Substring($i + 1) }
+            }
+        }
+        $names = @($configured.Keys) + @(if ($running) { $running.Keys | Where-Object { $configured.ContainsKey($_) -or $_ -notmatch '^(PATH|HOME|HOSTNAME|LANG|TERM)$' } })
+        foreach ($n in ($names | Sort-Object -Unique)) {
+            $cv = if ($configured.ContainsKey($n)) { $configured[$n] } else { $null }
+            $rows.Add([pscustomobject]@{
+                    Service  = $svc.Name
+                    Variable = $n
+                    Config   = if ($configured.ContainsKey($n)) { if ("$cv" -match '^<(set|empty|placeholder)>$') { $cv } else { Get-PresenceLabel $cv } } else { '-' }
+                    Running  = if (-not $running) { '(not running)' } elseif ($running.ContainsKey($n)) { Get-PresenceLabel $running[$n] } else { '-' }
+                })
+        }
+    }
+    $rows | Format-Table -AutoSize | Out-Host
+    $script:Rc = 0
+}
+
 function Invoke-ComposeStack {
     param([hashtable]$Entry, [string]$Act)
     $envMap = Get-StackEnvironment -Entry $Entry -Root $Root
     if ($Act -eq 'model') { Initialize-StackDirs -Entry $Entry; Invoke-ModelAction -Entry $Entry -EnvMap $envMap; return }
+    if ($Act -eq 'env' -or ($Act -eq 'config' -and $Render)) {
+        $b = Get-StackComposeBaseArgs -Entry $Entry -ExtraProfiles $Profile -Root $Root -EnvMap $envMap
+        Show-ComposeRendered -Entry $Entry -EnvMap $envMap -Base $b -Act $Act; return
+    }
     # `build` needs no run-time secrets, so a dev box can build images for publishing without them.
     if (@('up', 'rebuild', 'restart', 'config') -contains $Act) { Assert-StackReady -Entry $Entry -EnvMap $envMap }
     Initialize-StackDirs -Entry $Entry
@@ -470,7 +570,7 @@ function Invoke-ComposeStack {
         'rebuild' { @((@('build', '--pull') + $(if ($Service) { @($Service) } else { @() })), (@('up', '-d', '--force-recreate') + $one)) }
         'build' { , @('build') }
         'pull' { , @('pull', '--ignore-buildable') }
-        'logs' { , (@('logs', '--tail', "$Tail") + $(if ($Follow) { @('-f') } else { @() }) + $(if ($Service) { @($Service) } else { @() })) }
+        'logs' { , (@('logs') + (Get-LogsOptions) + $(if ($Service) { @($Service) } else { @() })) }
         'ps' { , @('ps') }
         'status' { , @('ps') }
         'config' { , @('config', '--quiet') }
@@ -587,7 +687,7 @@ function Invoke-ScriptStack {
     if ($name) {
         switch ($Act) {
             'down' { Remove-ScriptContainer $name; return }
-            'logs' { Invoke-Docker -Arguments (@('logs', '--tail', "$Tail") + $(if ($Follow) { @('-f') } else { @() }) + @($name)); return }
+            'logs' { Invoke-Docker -Arguments (@('logs') + (Get-LogsOptions) + @($name)); return }
             { $_ -in 'ps', 'status' } { Invoke-Docker -Arguments @('ps', '-a', '--filter', "name=^/$name$"); return }
             'exec' { Invoke-Docker -Arguments (@('exec', '-it', $name) + $Rest); return }
             'pull' { Invoke-PwshScript -Path (Join-DockerHostPath $Entry.RepoRoot 'nornir-docker/docker-pull.ps1') -Arguments @() -EnvMap $envMap; return }
@@ -673,6 +773,20 @@ function Invoke-Doctor {
         $branch = "$(& git -C $viking.Root rev-parse --abbrev-ref HEAD 2>$null)".Trim()
         if ($branch -eq 'dev') { Write-Check OK "Viking checkout on dev ($($viking.Root))" }
         else { Write-Check WARN "Viking checkout $($viking.Root) is on '$branch', not dev: git -C '$($viking.Root)' checkout dev" }
+    }
+
+    if (Test-OperatorHost) {
+        # Operator machine: no stacks here, so no Docker. It needs what deploying to targets needs.
+        Write-Check INFO 'operator host (NORNIR_DOCKER_HOST_STACKS=none): checking ssh, git, pwsh and targets only'
+        foreach ($tool in 'ssh', 'scp', 'git') {
+            if (Get-Command $tool -ErrorAction SilentlyContinue) { Write-Check OK "$tool found" } else { Write-Check FAIL "$tool not found (needed to deploy to targets)" }
+        }
+        if ($PSVersionTable.PSVersion.Major -ge 7) { Write-Check OK "pwsh $($PSVersionTable.PSVersion)" } else { Write-Check FAIL 'PowerShell 7+ needed' }
+        $targets = Import-DockerTargets -Root $Root
+        if ($targets.Count) { Write-Check OK "targets: $(($targets.Keys | Sort-Object) -join ', ')" } else { Write-Check FAIL "no targets in $($script:Layout.Targets) (copy host/example.targets.psd1)" }
+        if ($script:DoctorFailures) { Write-Host "$($script:DoctorFailures) problem(s)." -ForegroundColor Red; $script:Rc = 1; return }
+        Write-Host 'All checks passed.' -ForegroundColor Green
+        $script:Rc = 0; return
     }
 
     $dv = $null
@@ -874,6 +988,45 @@ function Invoke-Prune {
     if (-not $Force -and $n) { Write-Host "$n folder(s) older than $Days days. Re-run with -Force to delete." }
     if (-not $n) { Write-Host "Nothing older than $Days days." }
     $script:Rc = 0; return
+}
+
+function Show-StackSecrets {
+    <#
+    .SYNOPSIS
+      secrets list [<stack>]: key names with set / empty / placeholder, never values. Without a stack: the host
+      secrets.env and each stack in NORNIR_DOCKER_HOST_STACKS. Keys the stack requires but no file sets are listed
+      as missing.
+    #>
+    $keys = if ($Rest.Count) { @($Rest[0] -split ',') } else { @(try { Get-HostStackKeys } catch { @() }) }
+    $rows = [System.Collections.Generic.List[object]]::new()
+    $hostFile = (Get-DockerHostLayout -Root $Root).HostSecretsEnv
+    foreach ($kv in (Read-NornirDotEnvFile $hostFile).GetEnumerator()) {
+        $rows.Add([pscustomobject]@{ Scope = 'host'; Key = $kv.Key; State = (Get-PresenceLabel $kv.Value).Trim('<>'); File = $hostFile })
+    }
+    foreach ($k in $keys) {
+        $e = $script:Registry[$k]
+        if (-not $e) { Write-Warning "stack '$k' is not in any registry"; continue }
+        $dirs = Get-StackDirs -Stack $k -Root $Root
+        $seen = @{}
+        foreach ($f in @($dirs.SecretsEnv, $dirs.RunEnv)) {
+            foreach ($kv in (Read-NornirDotEnvFile $f).GetEnumerator()) {
+                # The run env holds settings too: list only its secret-looking keys.
+                if ($f -eq $dirs.RunEnv -and $kv.Key -notmatch $script:SecretNamePattern) { continue }
+                if ($seen.ContainsKey($kv.Key)) { continue }
+                $seen[$kv.Key] = $true
+                $rows.Add([pscustomobject]@{ Scope = $k; Key = $kv.Key; State = (Get-PresenceLabel $kv.Value).Trim('<>'); File = $f })
+            }
+        }
+        $envMap = Get-StackEnvironment -Entry $e -Root $Root
+        foreach ($r in @(@($e.Required) + @($e.GeneratedSecrets) | Where-Object { $_ -and $_ -match $script:SecretNamePattern } | Select-Object -Unique)) {
+            if (-not $seen.ContainsKey($r) -and -not $envMap.ContainsKey($r)) {
+                $rows.Add([pscustomobject]@{ Scope = $k; Key = $r; State = 'missing'; File = '(required, in no file)' })
+            }
+        }
+    }
+    if ($rows.Count) { $rows | Format-Table -AutoSize | Out-Host }
+    else { Write-Host "No secret keys in $hostFile or the secrets files of: $($keys -join ', ')" }
+    $script:Rc = 0
 }
 
 function New-StackSecrets {
@@ -1168,8 +1321,9 @@ switch ($Stack) {
         switch ($Action) {
             'new' { New-StackSecrets }
             'copy' { Copy-SharedSecret }
+            'list' { Show-StackSecrets }
             { $_ -in 'export-shared', 'import-shared' } { Invoke-SharedSecretTransfer }
-            default { throw 'secrets new <stack> | secrets copy <KEY> -From <target> -To <target>' }
+            default { throw 'secrets new <stack> | secrets copy <KEY> -From <target> -To <target> | secrets list [<stack>]' }
         }
         $exitCode = $script:Rc
     }
