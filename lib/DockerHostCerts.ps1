@@ -293,6 +293,15 @@ function Send-DockerHostCertificate {
         Invoke-Ssh -Target $Target -Command $fix
         if ($script:Rc -ne 0) { throw "[$Name] could not set privkey.pem and cert.pfx to group $gid, mode 640" }
     }
+    # A running viking-certs there (manual mode) notices the new PEMs and restarts the TLS containers itself within
+    # its cycle; reloading here as well restarted them twice. Leave it to the renewer.
+    if ($Target.Os -ne 'windows') {
+        $renewer = Invoke-Ssh -Target $Target -Command "docker ps -q --filter label=com.docker.compose.project=viking-certs"
+        if ($script:Rc -eq 0 -and "$renewer".Trim()) {
+            Write-Host "[$Name] viking-certs runs there: it restarts the TLS containers itself within its cycle (about 5 min)."
+            return
+        }
+    }
     $reloadVerb = if ($Target.Os -eq 'windows') { 'install-iis' } else { 'reload' }
     Invoke-Ssh -Target $Target -Command (Get-RemotePwshCommand -Target $Target -StackArgs @('certs', $reloadVerb))
     if ($script:Rc -ne 0) { Write-Warning "[$Name] certs $reloadVerb exited $($script:Rc)" }
