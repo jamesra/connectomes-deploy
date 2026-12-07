@@ -1082,15 +1082,30 @@ function Invoke-CertsTool {
             $targets = Import-DockerTargets -Root $Root
             $dest = if ($Target) { @($Target -split ',') } else { @($targets.Keys | Where-Object { $targets[$_].CertPush }) }
             if (-not $dest.Count) { throw 'certs push: pass -Target <name> or set CertPush = $true on targets in targets.psd1' }
-            if ($From) {
-                # Run from the dev box: fetch the current cert from the issuing host (usually web) first.
-                $src = $targets[$From]
-                if (-not $src) { throw "certs push -From: unknown target '$From'" }
-                Receive-DockerHostCertificate -Target $src -Name $From -CertsDir $script:Layout.Certs -CertName $certName
-                $dest = @($dest | Where-Object { $_ -ne $From })
+            $pushDir = $script:Layout.Certs
+            $relay = ''
+            try {
+                if ($From) {
+                    # Run from the dev box: fetch the current cert from the issuing host (usually web) first. Unless this
+                    # machine already holds that certificate (it serves it), relay it through a private temp folder that
+                    # is removed afterwards, so no copy of the private key stays here.
+                    $src = $targets[$From]
+                    if (-not $src) { throw "certs push -From: unknown target '$From'" }
+                    if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $pushDir $certName) 'privkey.pem'))) {
+                        $relay = Join-Path ([System.IO.Path]::GetTempPath()) "certs-relay-$([guid]::NewGuid().ToString('N'))"
+                        $null = New-Item -ItemType Directory -Path $relay
+                        if (-not (Test-NornirWindowsHost)) { & chmod 700 $relay }
+                        $pushDir = $relay
+                    }
+                    Receive-DockerHostCertificate -Target $src -Name $From -CertsDir $pushDir -CertName $certName
+                    $dest = @($dest | Where-Object { $_ -ne $From })
+                }
+                foreach ($n in $dest) {
+                    Send-DockerHostCertificate -Target $targets[$n] -Name $n -CertsDir $pushDir -CertName $certName
+                }
             }
-            foreach ($n in $dest) {
-                Send-DockerHostCertificate -Target $targets[$n] -Name $n -CertsDir $script:Layout.Certs -CertName $certName
+            finally {
+                if ($relay) { Remove-Item -LiteralPath $relay -Recurse -Force -ErrorAction SilentlyContinue }
             }
             $script:Rc = 0; return
         }
