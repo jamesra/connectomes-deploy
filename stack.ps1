@@ -29,7 +29,8 @@
   For stacks: up, down, restart, rebuild, build, pull, push, logs, ps, status, exec, shell, config,
   and model for stacks with a models table (viking-segmentation): `model <prefix> <file>` adds or
   changes a server, `model <prefix>` recreates it, `model -Remove <prefix>` deletes it.
-  For `certs`: status, manual, letsencrypt, acme-eab, push, reload, install-iis.
+  For `certs`: status, manual, letsencrypt, acme-eab, reissue (new key now, then revoke the old certificate; after a
+  key leak), push, reload, install-iis.
   For `secrets`: new (generate a stack's empty secrets; shared VIKING_*_CLIENT_SECRET keys go in the host
   secrets.env, which every stack reads), copy (`secrets copy <KEY> -From <target> -To <target>`: move one
   shared client secret to the host that runs its consumer; `local` names this machine).
@@ -1054,8 +1055,17 @@ function Invoke-CertsTool {
             # list them and leave the restart to an explicit `certs reload`.
             Restart-TlsReloadContainers -CertDir (Join-Path $script:Layout.Certs $certName) -ListOnly:(Test-NornirWindowsHost); return
         }
-        { $_ -in 'letsencrypt', 'acme-eab' } {
+        { $_ -in 'letsencrypt', 'acme-eab', 'reissue' } {
             if (-not $certsEntry) { throw 'viking-certs stack not found (set VIKING_REPO_ROOT_HOST in host.env)' }
+            # reissue: a new private key and certificate now, from the host's configured issuer; the renewer backs up
+            # the published files, publishes the new pair, then revokes the old certificate (Viking 5982a2f84).
+            $reissue = $act -eq 'reissue'
+            if ($reissue) {
+                $act = "$($envMap['TLS_MODE'])".Trim()
+                if (-not $act -or $act -eq 'manual') {
+                    throw "certs reissue needs TLS_MODE letsencrypt, acme-eab or dns-cloudflare in host.env (it is '$act'). For a manual certificate, get a new key and certificate from the issuer and use certs manual."
+                }
+            }
             $envMap['TLS_MODE'] = $act
             $base = Get-StackComposeBaseArgs -Entry $certsEntry -Root $Root -EnvMap $envMap
             Push-Location $certsEntry.RepoRoot
@@ -1065,13 +1075,17 @@ function Invoke-CertsTool {
                 }
                 $code = 0
                 Invoke-WithProcessEnv -Env $envMap -Script {
-                    Invoke-Docker -Arguments (@($base) + @('run', '--rm', '-e', "TLS_MODE=$act", $svc, '--once')); $script:lastCode = $script:Rc
+                    $flags = @('-e', "TLS_MODE=$act") + $(if ($reissue) { @('-e', 'TLS_REISSUE=1') } else { @() })
+                    Invoke-Docker -Arguments (@($base) + @('run', '--rm') + $flags + @($svc, '--once')); $script:lastCode = $script:Rc
                     if ($script:lastCode -eq 0) { Invoke-Docker -Arguments (@($base) + @('up', '-d')); $script:lastCode = $script:Rc }
                 }
                 $code = $script:lastCode
             }
             finally { Pop-Location }
-            if ($code -eq 0) {
+            if ($code -eq 0 -and $reissue) {
+                Write-Host "Reissued with a new key ($act); the old certificate was revoked unless the log says the issuer refused. Previous files: Certs/<name>/previous-<stamp>/. Push it to the other hosts: stack.ps1 certs push." -ForegroundColor Yellow
+            }
+            elseif ($code -eq 0) {
                 Write-Host "TLS_MODE=$act issued. Set TLS_MODE=$act in host.env so the renewer keeps using it." -ForegroundColor Yellow
             }
             $script:Rc = $code
