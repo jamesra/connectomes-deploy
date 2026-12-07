@@ -810,6 +810,29 @@ function Invoke-Doctor {
         if ($ufw) {
             Write-Check INFO 'ufw present: note Docker-published ports bypass ufw; bind internal ports to 127.0.0.1 or filter in the DOCKER-USER chain.'
         }
+        # Segmentation ports published on all host addresses are open to anyone who can route to the host unless
+        # DOCKER-USER filters them. Those rules live only in the host's iptables (no backup re-creates them), so check
+        # after every rebuild. A macvlan endpoint publishes nothing and is not affected.
+        $segPorts = @(& docker ps --format '{{.Ports}}' 2>$null | ForEach-Object { [regex]::Matches("$_", '(?:0\.0\.0\.0|\[::\]|:::):(\d+)->') | ForEach-Object { [int]$_.Groups[1].Value } } |
+                Where-Object { $_ -ge 40443 -and $_ -le 40447 } | Select-Object -Unique)
+        if ($segPorts.Count) {
+            $chain = & sudo -n iptables -S DOCKER-USER 2>$null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Check WARN "segmentation ports $($segPorts -join ', ') are published on all addresses; could not read DOCKER-USER (needs sudo): confirm they are filtered"
+            }
+            else {
+                # --dport 40443, --dports 40443,40444 or 40443:40447
+                $covered = foreach ($m in [regex]::Matches(($chain -join "`n"), '--dports?\s+(\S+)')) {
+                    foreach ($part in ($m.Groups[1].Value -split ',')) {
+                        $a, $b = $part -split ':'; if (-not $b) { $b = $a }
+                        if ($a -match '^\d+$' -and $b -match '^\d+$') { [int]$a..[int]$b }
+                    }
+                }
+                $open = @($segPorts | Where-Object { $_ -notin @($covered) })
+                if ($open.Count) { Write-Check WARN "segmentation ports $($open -join ', ') are published on all addresses and DOCKER-USER has no rule for them" }
+                else { Write-Check OK "DOCKER-USER filters segmentation ports $($segPorts -join ', ')" }
+            }
+        }
         $sshd = if (Get-Command systemctl -ErrorAction SilentlyContinue) { & systemctl is-active ssh 2>$null } else { '' }
         if ("$sshd".Trim() -eq 'active') { Write-Check OK 'sshd active' } else { Write-Check WARN 'sshd not active (remote deploys need it)' }
     }
