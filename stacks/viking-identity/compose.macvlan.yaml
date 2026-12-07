@@ -9,19 +9,22 @@
 #
 # It joins the macvlan network the viking-proxy overlay created instead of creating a second one: Docker refuses
 # two networks with the same parent and subnet. Start viking-proxy (with its macvlan overlay) first.
-# The bridge network keeps the default route (gw_priority) and the base stack's published ports, so SQL and other
-# internal traffic leaves through the host's own uplink and host.docker.internal upstreams keep working; only
-# same-VLAN peers (the proxy) reach it on IDENTITY_LAN_IP.
+# Default route = the VLAN (lan gw_priority 100, bridge 0). Pitt's load balancer passes identity's public IP
+# straight through to IDENTITY_LAN_IP from its own off-VLAN addresses (10.250.242.135-.138, measured on HypV1
+# 2026-12-07), so replies must leave through the VLAN: with the bridge as default they leave through the host's NAT
+# and the load balancer drops the connection (tcpdump, 2026-12-04). SQL on the bridge subnet and the published
+# ports (conntrack) still use the bridge; host.docker.internal upstreams would leave through the VLAN (identity
+# uses none). Swap the two priorities only if identity is reached solely through viking-proxy on the same VLAN.
 
 services:
   identity-all-services:
     networks:
       identity-network:
-        gw_priority: 100
+        gw_priority: 0
       lan:
         ipv4_address: ${IDENTITY_LAN_IP:?IDENTITY_LAN_IP must be set for the macvlan overlay}
         mac_address: ${IDENTITY_LAN_MAC:?IDENTITY_LAN_MAC must be set for the macvlan overlay}
-        gw_priority: 0
+        gw_priority: 100
 
 networks:
   lan:

@@ -63,8 +63,13 @@ Check:
 ## Identity on the same VLAN
 
 `stacks/viking-identity/compose.macvlan.yaml` gives `viking-identity` its own IP on the VLAN (HypV1:
-10.227.66.254) by joining the proxy's macvlan network (`viking-proxy_lan`), so start viking-proxy first. Identity
-keeps its bridge as the default route and its published ports. In `Run/viking-identity/viking-identity.run.env`:
+10.227.66.254) by joining the proxy's macvlan network (`viking-proxy_lan`), so start viking-proxy first.
+
+On HypV1, Pitt's load balancer passes identity.connectomes.pitt.edu (136.142.34.98) straight through to
+10.227.66.254:443, not through viking-proxy, from its own off-VLAN addresses (10.250.242.135-.138). Identity's
+default route must therefore be the VLAN (the overlay sets `lan` gw_priority 100, bridge 0), or the replies leave
+through the bridge and the load balancer drops the connection. The bridge still carries SQL and the published ports
+5001/6001. In `Run/viking-identity/viking-identity.run.env`:
 
 ```
 STACK_COMPOSE_OVERLAYS=stacks/viking-identity/compose.macvlan.yaml
