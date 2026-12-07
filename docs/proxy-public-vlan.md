@@ -68,8 +68,9 @@ Check:
 On HypV1, Pitt's load balancer passes identity.connectomes.pitt.edu (136.142.34.98) straight through to
 <internal-ip>:443, not through viking-proxy, from its own off-VLAN addresses (<internal-ip>-.138). Identity's
 default route must therefore be the VLAN (the overlay sets `lan` gw_priority 100, bridge 0), or the replies leave
-through the bridge and the load balancer drops the connection. The bridge still carries SQL and the published ports
-5001/6001. In `Run/viking-identity/viking-identity.run.env`:
+through the bridge and the load balancer drops the connection. The bridge still carries SQL; identity's ports
+5001/6001 are reached on <internal-ip>, not on the host's address (Docker publishes no host ports when the macvlan
+is the gateway). In `Run/viking-identity/viking-identity.run.env`:
 
 ```
 STACK_COMPOSE_OVERLAYS=stacks/viking-identity/compose.macvlan.yaml
