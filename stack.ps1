@@ -1008,8 +1008,10 @@ function Invoke-CertsTool {
             $c = if ($Cert) { $Cert } elseif ($Rest.Count -gt 0) { $Rest[0] } else { throw 'certs manual -Cert <cert.pem> -Key <key.pem> [-Chain <chain.pem>]' }
             $k = if ($Key) { $Key } elseif ($Rest.Count -gt 1) { $Rest[1] } else { throw 'certs manual needs -Key' }
             $ch = if ($Chain) { $Chain } elseif ($Rest.Count -gt 2) { $Rest[2] } else { '' }
-            Install-DockerHostCertificate -CertsDir $script:Layout.Certs -CertName $certName -CertPath $c -KeyPath $k -ChainPath $ch -Hostnames $names -PfxPassword $PfxPassword -Force:$Force
-            Restart-TlsReloadContainers; return
+            Install-DockerHostCertificate -CertsDir $script:Layout.Certs -CertName $certName -CertPath $c -KeyPath $k -ChainPath $ch -Hostnames $names -PfxPassword $PfxPassword -KeyGid "$($envMap['TLS_KEY_GID'])" -Force:$Force
+            # On a Windows (dev-box) host the labelled containers include production servers (RC1/RC2 gRPC), so
+            # list them and leave the restart to an explicit `certs reload`.
+            Restart-TlsReloadContainers -CertDir (Join-Path $script:Layout.Certs $certName) -ListOnly:(Test-NornirWindowsHost); return
         }
         { $_ -in 'letsencrypt', 'acme-eab' } {
             if (-not $certsEntry) { throw 'viking-certs stack not found (set VIKING_REPO_ROOT_HOST in host.env)' }
