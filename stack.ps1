@@ -725,7 +725,8 @@ function Invoke-Doctor {
         foreach ($c in (Test-DockerHostCertificate -CertsDir $script:Layout.Certs -CertName $envMap['TLS_CERT_NAME'] -Hostnames $names)) {
             Write-Check $c.Status $c.Message
         }
-        foreach ($n in $names) {
+        # A wildcard is a certificate name, not a host: there is nothing to resolve.
+        foreach ($n in @($names | Where-Object { -not $_.StartsWith('*.') })) {
             try {
                 $ips = [System.Net.Dns]::GetHostAddresses($n) | ForEach-Object { $_.IPAddressToString }
                 Write-Check OK "DNS $n -> $($ips -join ', ')"
