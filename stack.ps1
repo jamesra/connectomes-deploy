@@ -1297,7 +1297,7 @@ function Invoke-CertsTool {
             $hostHeader = $envMap['VIKING_HOSTNAME_WEBSVC']
             Invoke-PwshScript -Path $installer -Arguments @('-PfxPath', $pfx, '-HostHeader', $hostHeader) -EnvMap @{}; return
         }
-        default { throw "certs actions: status, manual, letsencrypt, acme-eab, push, reload, install-iis" }
+        default { throw "certs actions: status, manual, letsencrypt, acme-eab, reissue, push, reload, install-iis" }
     }
 }
 
