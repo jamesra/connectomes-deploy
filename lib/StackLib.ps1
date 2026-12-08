@@ -464,6 +464,16 @@ function Set-EnvFileValue {
     return $false
 }
 
+# Extra doctor text for REQUIRED keys whose value the operator chooses before the thing it names exists.
+$script:RequiredKeyHints = @{
+    'IdentityServer__AnnotationServerName' = 'choose a name now (e.g. RC1); after Identity is up, create the AnnotationServer resource with that name in the Identity management site'
+    'CorrectionService__Name'              = 'choose a name now; after Identity is up, create the CorrectionService resource with that name in the Identity management site and assign its volumes'
+}
+# REQUIRED keys that are a copy of another stack's secret (Viking Server, 2026-12-08).
+$script:SharedSecretSources = @{
+    'VIKING_ANNOTATION_CLIENT_SECRET' = @{ Stack = 'viking-identity'; Key = 'IDENTITY_SERVER_API_SECRET' }
+}
+
 function Test-StackRequired {
     <#
     .SYNOPSIS
@@ -484,7 +494,20 @@ function Test-StackRequired {
     foreach ($k in @($Entry.Required)) {
         if (-not $k) { continue }
         if (Test-PlaceholderValue $Env[$k]) {
-            $problems.Add("$k is empty or a placeholder (Run/$($Entry.Key)/$($Entry.Key).run.env, its secrets/secrets.env, or host.env)")
+            $msg = "$k is empty or a placeholder (Run/$($Entry.Key)/$($Entry.Key).run.env, its secrets/secrets.env, or host.env)"
+            if ($script:RequiredKeyHints.ContainsKey($k)) { $msg += ": $($script:RequiredKeyHints[$k])" }
+            $problems.Add($msg)
+        }
+    }
+    # Keys that must hold another stack's secret: fail when both are visible on this host and differ.
+    foreach ($k in $script:SharedSecretSources.Keys) {
+        if ($k -notin @($Entry.Required) -or (Test-PlaceholderValue $Env[$k])) { continue }
+        $src = $script:SharedSecretSources[$k]
+        $srcEntry = if ($script:Registry) { $script:Registry[$src.Stack] } else { $null }
+        if (-not $srcEntry) { continue }
+        $srcVal = (Get-StackEnvironment -Entry $srcEntry -Root $Root)[$src.Key]
+        if (-not (Test-PlaceholderValue $srcVal) -and "$srcVal" -cne "$($Env[$k])") {
+            $problems.Add("$k must equal $($src.Stack)'s $($src.Key) (copy it; don't generate a new one)")
         }
     }
     foreach ($s in @($Entry.Secrets)) {
