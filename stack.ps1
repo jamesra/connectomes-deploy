@@ -56,6 +56,7 @@
   Compose service for exec/shell/logs. exec and shell default to the stack's DefaultService, or to its only service
   when it has one; with several services and no DefaultService they name the choices. logs defaults to every service.
   With up, restart or rebuild, only that service is built/recreated (--no-deps); the rest of the stack is untouched.
+  With down, only that service's container is stopped and removed (its named volumes stay); `up -Service` brings it back.
   Use it after a single-file bind mount (a sidecar's script) changed on disk: git replaces the file, and the running
   container keeps the old inode until it restarts (a `docker restart` or a recreate both pick up the new file; checked
   on Linux, 2026-12-07). `restart -Service` also logs the old console first and applies any compose change.
@@ -605,7 +606,8 @@ function Invoke-ComposeStack {
     $one = if ($Service) { @('--no-deps', $Service) } else { @('--remove-orphans') }
     $runs = @(switch ($Act) {
         'up' { , (@('up', '-d') + $one) }
-        'down' { , @('down') }
+        # down -Service removes only that service's container; plain down takes the whole stack down.
+        'down' { if ($Service) { @(@('stop', $Service), @('rm', '-f', $Service)) } else { , @('down') } }
         'restart' { , (@('up', '-d', '--force-recreate') + $one) }
         'rebuild' { @((@('build', '--pull') + $(if ($Service) { @($Service) } else { @() })), (@('up', '-d', '--force-recreate') + $one)) }
         'build' { , @('build') }
@@ -694,6 +696,10 @@ function Remove-ScriptContainer {
 
 function Invoke-ScriptStack {
     param([hashtable]$Entry, [string]$Act)
+    # A script stack acts on all of its containers: refuse -Service rather than ignore it (down would take everything).
+    if ($Service -and @('up', 'down', 'restart', 'rebuild') -contains $Act) {
+        throw "$($Entry.Key) is a script stack: -Service does not apply to $Act, which acts on the whole stack. Nothing was run."
+    }
     $envMap = Get-StackEnvironment -Entry $Entry -Root $Root
     Initialize-StackDirs -Entry $Entry
     $scriptPath = if ($Entry.Script) { Join-DockerHostPath $Entry.RepoRoot $Entry.Script } else { $null }
