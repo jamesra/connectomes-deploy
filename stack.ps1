@@ -821,9 +821,11 @@ function Invoke-Doctor {
         foreach ($tool in 'ssh', 'scp', 'git') {
             if (Get-Command $tool -ErrorAction SilentlyContinue) { Write-Check OK "$tool found" } else { Write-Check FAIL "$tool not found (needed to deploy to targets)" }
         }
-        if ($PSVersionTable.PSVersion.Major -ge 7) { Write-Check OK "pwsh $($PSVersionTable.PSVersion)" } else { Write-Check FAIL 'PowerShell 7+ needed' }
+        Write-Check OK "pwsh $($PSVersionTable.PSVersion)"   # #Requires -Version 7.2 already refused older ones
         $targets = Import-DockerTargets -Root $Root
-        if ($targets.Count) { Write-Check OK "targets: $(($targets.Keys | Sort-Object) -join ', ')" } else { Write-Check FAIL "no targets in $($script:Layout.Targets) (copy host/example.targets.psd1)" }
+        if ($targets.Count) { Write-Check OK "targets: $(($targets.Keys | Sort-Object) -join ', ')" }
+        elseif (Test-Path -LiteralPath $script:Layout.Targets) { Write-Check FAIL "$($script:Layout.Targets) has no 'Targets = @{ ... }' table, or it is empty (see host/example.targets.psd1)" }
+        else { Write-Check FAIL "no targets file $($script:Layout.Targets) (copy host/example.targets.psd1)" }
         if ($script:DoctorFailures) { Write-Host "$($script:DoctorFailures) problem(s)." -ForegroundColor Red; $script:Rc = 1; return }
         Write-Host 'All checks passed.' -ForegroundColor Green
         $script:Rc = 0; return
@@ -886,7 +888,8 @@ function Invoke-Doctor {
     }
 
     if ($needsTls) {
-        $envMap = Get-StackEnvironment -Entry $script:Registry[@($stacks | Where-Object { $script:Registry.Contains($_) })[0]] -Root $Root
+        # TLS settings as a Viking stack sees them (a stack's run env may override host.env).
+        $envMap = Get-StackEnvironment -Entry $script:Registry[@($stacks | Where-Object { $_ -like 'viking-*' -and $script:Registry.Contains($_) })[0]] -Root $Root
         $names = Get-CertificateHostnames -Env $envMap -Root $Root
         foreach ($c in (Test-DockerHostCertificate -CertsDir $script:Layout.Certs -CertName $envMap['TLS_CERT_NAME'] -Hostnames $names)) {
             Write-Check $c.Status $c.Message
@@ -927,8 +930,9 @@ function Invoke-Doctor {
         # Probe from inside the running proxy whenever there is one: that is what nginx sees (its VLAN on the macvlan
         # overlay, loopback and host.docker.internal as the container resolves them, backend-network names such as
         # segmentation-<prefix>). bash /dev/tcp, because the nginx image has no nc. Without one, from this host.
-        $probeIn = (& docker ps --filter 'label=com.docker.compose.service=viking-proxy' --format '{{.Names}}' 2>$null |
-                Select-Object -First 1)
+        $probeIn = if ($dv) {
+            & docker ps --filter 'label=com.docker.compose.service=viking-proxy' --format '{{.Names}}' 2>$null | Select-Object -First 1
+        }
         if (-not $probeIn -and (($envMap['STACK_COMPOSE_OVERLAYS'] -split ',') -match 'compose\.macvlan\.yaml$')) {
             Write-Check WARN '[viking-proxy] macvlan overlay on, but no running proxy container to probe upstreams from'
         }
@@ -955,7 +959,7 @@ function Invoke-Doctor {
                 if ($tcp.ConnectAsync($h, $p).Wait(3000)) { Write-Check OK "[viking-proxy] upstream $u reachable" }
                 else { Write-Check WARN "[viking-proxy] upstream $u did not answer within 3 s (route or ACL from this host, or the service is down)" }
             }
-            catch { Write-Check WARN "[viking-proxy] upstream ${u}: $($_.Exception.GetBaseException().Message)" }
+            catch { Write-Check WARN "[viking-proxy] upstream $u did not answer ($($_.Exception.GetBaseException().Message)): route or ACL from this host, or the service is down" }
             finally { $tcp.Dispose() }
         }
     }
@@ -969,9 +973,9 @@ function Invoke-Doctor {
         # DOCKER-USER filters them. Those rules live only in the host's iptables (no backup re-creates them), so check
         # after every rebuild. A macvlan endpoint publishes nothing and is not affected.
         # Every port a segmentation container publishes (model rows take ports from 40445 upward, without a limit).
-        $segPorts = @(& docker ps --format '{{.Names}}|{{.Ports}}' 2>$null | Where-Object { $_ -match '^[^|]*segmentation[^|]*\|' } |
+        $segPorts = @(if ($dv) { & docker ps --format '{{.Names}}|{{.Ports}}' 2>$null | Where-Object { $_ -match '^[^|]*segmentation[^|]*\|' } |
                 ForEach-Object { [regex]::Matches("$_", '(?:0\.0\.0\.0|\[::\]|:::):(\d+)->') | ForEach-Object { [int]$_.Groups[1].Value } } |
-                Select-Object -Unique)
+                Select-Object -Unique })
         if ($segPorts.Count) {
             $chain = & sudo -n iptables -S DOCKER-USER 2>$null
             if ($LASTEXITCODE -ne 0) {

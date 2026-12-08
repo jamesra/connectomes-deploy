@@ -145,7 +145,10 @@ function Get-RepoRootFromEnv {
         $v = [Environment]::GetEnvironmentVariable($n)
         if ([string]::IsNullOrWhiteSpace($v) -and $HostEnv.ContainsKey($n)) { $v = $HostEnv[$n] }
         if (-not [string]::IsNullOrWhiteSpace($v)) {
-            if ($n -ne $VarName) { Write-Warning "$n is deprecated for the host repo path; set $VarName in host.env." }
+            if ($n -ne $VarName -and -not $script:LegacyRootWarned.Contains($n)) {
+                [void]$script:LegacyRootWarned.Add($n)
+                Write-Warning "$n is deprecated for the host repo path; set $VarName in host.env."
+            }
             return $v.Trim()
         }
     }
@@ -463,6 +466,9 @@ function Set-EnvFileValue {
     }
     return $false
 }
+
+# Legacy repo-root names already warned about in this run (warn once, not per lookup).
+$script:LegacyRootWarned = [System.Collections.Generic.HashSet[string]]::new()
 
 # Extra doctor text for REQUIRED keys whose value the operator chooses before the thing it names exists.
 $script:RequiredKeyHints = @{
