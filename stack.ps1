@@ -185,7 +185,8 @@ function Get-ForwardedArgs {
 
 function Sync-TargetRepos {
     param([Parameter(Mandatory)][hashtable]$T, [string]$Name)
-    foreach ($var in @($T.Repos.Keys)) {
+    # A target without Repos has nothing to sync (@($null.Keys) would yield one $null key).
+    foreach ($var in @(if ($T.Repos) { $T.Repos.Keys })) {
         $remote = $T.Repos[$var]
         $local = Get-RepoRootFromEnv -VarName $var -HostEnv $script:HostEnv
         if ($local -and (Test-Path -LiteralPath $local)) {
@@ -244,7 +245,11 @@ function Invoke-OnTargets {
         $t = $targets[$n]
         if (-not $t) { throw "Unknown target '$n'. Known: $(($targets.Keys | Sort-Object) -join ', ')" }
         Write-Host "==== $n ($($t.Ssh)) ====" -ForegroundColor Cyan
-        if ($Sync) { Sync-TargetRepos -T $t -Name $n }
+        if ($Sync) {
+            # A failed sync skips this host only, like a failed command; the others still run (-Target all).
+            try { Sync-TargetRepos -T $t -Name $n }
+            catch { Write-Warning "[$n] -Sync failed, host skipped: $($_.Exception.Message)"; $worst = 1; continue }
+        }
         $stackKeys = if ($Stack -eq 'all') { @($t.Stacks) } elseif ($ToolVerbs -contains $Stack) { @() } else { @($Stack) }
         if ($Images -ne 'build' -and $Stack -eq 'all' -and -not $stackKeys.Count) {
             Write-Warning "-Images ${Images}: target '$n' has no Stacks in targets.psd1, so no images are pulled or sent there."
@@ -259,7 +264,16 @@ function Invoke-OnTargets {
         if ($Stack -eq 'tunnel') { continue }
         $tty = @('shell', 'exec') -contains $Action -or ($Action -eq 'logs' -and $Follow)
         Invoke-Ssh -Target $t -Command (Get-RemotePwshCommand -Target $t -StackArgs $fwd) -Tty:$tty; $code = $script:Rc
-        if ($code -ne 0) { $worst = $code; Write-Warning "[$n] exit $code" }
+        if ($code -ne 0) {
+            $worst = $code
+            $hint = switch ($code) {
+                255 { ' (ssh failed: check the name, port, host key and your key; try: ssh ' + $t.Ssh + ' true)' }
+                127 { ' (pwsh not found on the target: install PowerShell 7 there)' }
+                64 { ' (wrong command form for the target: check Os in targets.psd1)' }
+                default { '' }
+            }
+            Write-Warning "[$n] exit $code$hint"
+        }
     }
     $script:Rc = $worst
 }
