@@ -1415,6 +1415,17 @@ switch ($Stack) {
             try { Get-HostStackKeys } catch { Write-Host "[FAIL] $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
         }
         else { @($Stack -split ',') }
+        # A host that lists its stacks runs only those (James, q001102 "guard"). No list (the workstation) = no guard.
+        # Read-only actions stay allowed: they touch no container.
+        $hostList = $script:HostEnv['NORNIR_DOCKER_HOST_STACKS']
+        if ($Stack -ne 'all' -and -not [string]::IsNullOrWhiteSpace($hostList) -and $act -notin 'logs', 'ps', 'status', 'config', 'env') {
+            $listed = Get-HostStackKeys
+            $notHere = @($keys | Where-Object { $_ -notin $listed })
+            if ($notHere.Count) {
+                Write-Host "[FAIL] $($notHere -join ', ') not in this host's NORNIR_DOCKER_HOST_STACKS ($($hostList.Trim())) in $($script:Layout.HostEnv). Nothing was run. Use -Target <name> for another host, or add the stack to the list (Initialize-DockerHost -Stacks <s>)." -ForegroundColor Red
+                exit 1
+            }
+        }
         if ($Stack -eq 'all' -and $act -eq 'down') { [array]::Reverse($keys) }
         foreach ($k in $keys) {
             $script:Rc = 0
