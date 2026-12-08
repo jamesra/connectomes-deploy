@@ -264,6 +264,17 @@ if ($Stacks -contains 'nornir-build') {
     else { Write-Warning '  nornir-build net-mount templates come from the nornir checkout; pass -NornirRepoRoot' }
     Copy-IfMissing (Join-DockerHostPath $DeployRoot 'stacks/nornir-build/example.net-creds.cred') (Join-DockerHostPath $net 'secrets' 'net-creds' 'storage.cred') -Private
 }
+if ($Stacks -contains 'nornir-cursor-worker') {
+    # docker-build.ps1 reads .build.<id>.env from the folder it runs in, so these make Builds/nornir the worker's
+    # image-build folder (took over from the retired Initialize-NornirCursorWorkerLayout.ps1, nornir-docker 1b199b3).
+    if ($NornirRepoRoot) {
+        $nb = Join-DockerHostPath $layout.Builds 'nornir'
+        New-Dir $nb
+        Copy-IfMissing (Join-DockerHostPath $NornirRepoRoot 'nornir-docker/dev/example.nornir-dev-cursor-base.build.env') (Join-DockerHostPath $nb '.build.nornir-dev-cursor-base.env')
+        Copy-IfMissing (Join-DockerHostPath $NornirRepoRoot 'nornir-docker/example.nornir-cursor-worker.build.env') (Join-DockerHostPath $nb '.build.nornir-cursor-worker.env')
+    }
+    else { Write-Warning '  nornir-cursor-worker build env templates come from the nornir checkout; pass -NornirRepoRoot' }
+}
 
 Write-Host 'Launchers:'
 Write-ForwardingLauncher -Path (Join-DockerHostPath $layout.Root 'stack.ps1') -RepoVar 'DEPLOY_REPO_ROOT_HOST' -RepoFallback $DeployRoot -RepoRelative 'stack.ps1'
