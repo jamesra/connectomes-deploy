@@ -9,7 +9,7 @@
             SshOptions = @()                                      # OPTIONAL e.g. @('-p', '2222') or @('-J', 'jump.example.edu')
             Os         = 'linux'                                  # linux | windows
             Root       = '/srv/docker'                            # that host's NORNIR_DOCKER_USER_ROOT
-            Stacks     = @('nornir-build', 'nornir-dashboard', 'viking-certs', 'viking-segmentation')
+            Stacks     = @('nornir-dashboard', 'nornir-build', 'viking-certs', 'viking-segmentation')
             Repos      = @{                                       # checkouts that -Sync fast-forwards
                 DEPLOY_REPO_ROOT_HOST = '/srv/connectomes-deploy'
                 NORNIR_REPO_ROOT_HOST = '/srv/src/nornir'

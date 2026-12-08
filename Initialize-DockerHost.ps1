@@ -75,7 +75,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib' 'StackLib.ps1')
 
 $RolePresets = @{
-    compute = @('nornir-build', 'nornir-dashboard', 'viking-certs', 'viking-segmentation')
+    compute = @('nornir-dashboard', 'nornir-build', 'viking-certs', 'viking-segmentation')   # dashboard (MQTT) before the build that reports to it
     web     = @('viking-proxy', 'viking-certs', 'viking-identity', 'viking-annotation', 'viking-corrections', 'viking-docs')
     iis     = @('viking-iis')
     dev     = @('nornir-dashboard')
@@ -332,9 +332,13 @@ if ($operator) {
 else {
 Write-Host "  1. Edit $($layout.HostEnv) (VIKING_DOMAIN, TLS_MODE, TLS_EMAIL, ...)"
 Write-Host "  2. Edit each Run/<stack>/<stack>.run.env; generate secrets: stack.ps1 secrets new <stack>"
-Write-Host "  3. stack.ps1 doctor     then     stack.ps1 all up"
+if ($Stacks -contains 'viking-annotation') {
+    Write-Host "     viking-annotation's VIKING_ANNOTATION_CLIENT_SECRET is a copy of viking-identity's IDENTITY_SERVER_API_SECRET (host secrets.env); don't generate a new one"
 }
-Write-Host "  Docs: https://connectomes.pitt.edu/how-to/set-up-server-hosts.html"
+Write-Host "  3. stack.ps1 doctor     then     stack.ps1 all up   (starts $($Stacks -join ', ') in that order)"
+}
+$docsPage = if ($operator) { 'set-up-a-new-operator-machine' } else { 'set-up-server-hosts' }
+Write-Host "  Docs: https://connectomes.pitt.edu/how-to/$docsPage.html"
 
 if (-not $SkipDoctor) {
     Write-Host ''

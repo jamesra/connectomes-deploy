@@ -900,8 +900,10 @@ function Invoke-Doctor {
         foreach ($c in (Test-DockerHostCertificate -CertsDir $script:Layout.Certs -CertName $envMap['TLS_CERT_NAME'] -Hostnames $names)) {
             Write-Check $c.Status $c.Message
         }
-        # A wildcard is a certificate name, not a host: there is nothing to resolve.
-        foreach ($n in @($names | Where-Object { -not $_.StartsWith('*.') })) {
+        # A wildcard is a certificate name, not a host: there is nothing to resolve. Public names point at the proxy
+        # host, so only a host that runs viking-proxy checks them (a compute host would warn about every name daily).
+        if ($stacks -notcontains 'viking-proxy') { Write-Check INFO 'DNS of the public names is checked on the host that runs viking-proxy' }
+        foreach ($n in @($names | Where-Object { $stacks -contains 'viking-proxy' -and -not $_.StartsWith('*.') })) {
             try {
                 $ips = [System.Net.Dns]::GetHostAddresses($n) | ForEach-Object { $_.IPAddressToString }
                 Write-Check OK "DNS $n -> $($ips -join ', ')"
@@ -937,7 +939,9 @@ function Invoke-Doctor {
         # overlay, loopback and host.docker.internal as the container resolves them, backend-network names such as
         # segmentation-<prefix>). bash /dev/tcp, because the nginx image has no nc. Without one, from this host.
         $probeIn = if ($dv) {
-            & docker ps --filter 'label=com.docker.compose.service=viking-proxy' --format '{{.Names}}' 2>$null | Select-Object -First 1
+            # Only this layout's proxy (its run env lies under this -Root): a scratch -Root must not exec into the live one.
+            & docker ps --filter 'label=com.docker.compose.service=viking-proxy' --format '{{.Names}}|{{.Label "com.docker.compose.project.environment_file"}}' 2>$null |
+                Where-Object { ($_ -split '\|', 2)[1] -like "$($script:Layout.Run)*" } | ForEach-Object { ($_ -split '\|', 2)[0] } | Select-Object -First 1
         }
         if (-not $probeIn -and (($envMap['STACK_COMPOSE_OVERLAYS'] -split ',') -match 'compose\.macvlan\.yaml$')) {
             Write-Check WARN '[viking-proxy] macvlan overlay on, but no running proxy container to probe upstreams from'
