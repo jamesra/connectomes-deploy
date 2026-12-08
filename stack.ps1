@@ -1410,7 +1410,11 @@ switch ($Stack) {
     default {
         $act = if ($Action) { $Action } else { 'status' }
         if ($StackActions -notcontains $act) { throw "Unknown action '$act'. Actions: $($StackActions -join ', ')" }
-        $keys = if ($Stack -eq 'all') { Get-HostStackKeys } else { @($Stack -split ',') }
+        $keys = if ($Stack -eq 'all') {
+            # Same clean message as doctor, not a raw exception.
+            try { Get-HostStackKeys } catch { Write-Host "[FAIL] $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
+        }
+        else { @($Stack -split ',') }
         if ($Stack -eq 'all' -and $act -eq 'down') { [array]::Reverse($keys) }
         foreach ($k in $keys) {
             $script:Rc = 0
