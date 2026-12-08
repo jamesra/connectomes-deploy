@@ -246,6 +246,9 @@ function Invoke-OnTargets {
         Write-Host "==== $n ($($t.Ssh)) ====" -ForegroundColor Cyan
         if ($Sync) { Sync-TargetRepos -T $t -Name $n }
         $stackKeys = if ($Stack -eq 'all') { @($t.Stacks) } elseif ($ToolVerbs -contains $Stack) { @() } else { @($Stack) }
+        if ($Images -ne 'build' -and $Stack -eq 'all' -and -not $stackKeys.Count) {
+            Write-Warning "-Images ${Images}: target '$n' has no Stacks in targets.psd1, so no images are pulled or sent there."
+        }
         if ($Images -eq 'load' -and $stackKeys.Count) { Send-ImagesToTarget -T $t -Name $n -StackKeys $stackKeys }
         $fwd = Get-ForwardedArgs
         if ($Images -eq 'ghcr' -and $stackKeys.Count -and @('up', 'rebuild', 'restart') -contains $Action) {
@@ -1317,7 +1320,7 @@ if ($Rest.Count -and $Rest[0] -eq '--') { $Rest = @($Rest | Select-Object -Skip 
 # `up -Target web -WhatIf` ran a real deploy. Refuse before anything runs (-Sync, remote, local).
 $common = @($Rest | Where-Object { "$_" -match '^-(WhatIf|Confirm|wi|cf)(:.*)?$' })
 if ($common.Count) {
-    throw "stack.ps1 has no $($common[0]): nothing was run. To see what a stack would change, use '<stack> config -Render' (or 'up -WhatIf' once q001159 is decided)."
+    throw "stack.ps1 has no $($common[0]): nothing was run. To see what a stack would change, use '<stack> config -Render'."
 }
 $restEntry = $script:Registry[$Stack]
 $restActs = @('exec', 'model', 'deploy')
