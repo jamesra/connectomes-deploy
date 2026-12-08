@@ -56,7 +56,8 @@ dispatcher or the dev box for commit. On the host, only fast-forward pulls and e
 
 ## Image updates and security patches
 
-- After pulling a floating tag, force-recreate: `stack <s> restart [-Service <svc>]` (`up` can keep the old image).
+- After pulling a floating tag, `stack <s> up` recreates the containers whose image changed (Compose 5.8.1, tested
+  2026-12-08); `restart [-Service <svc>]` forces a recreate even when nothing changed.
   `stack <s> model` warns about services still on an old image.
 - Single-file bind mounts keep the old inode after a git pull, so a restart doesn't load the new file: mount folders.
 - Don't run raw `docker compose` for stack-managed services: `stack.ps1` exports `STACK_DATA_DIR`,
