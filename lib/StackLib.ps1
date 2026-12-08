@@ -651,6 +651,9 @@ function Invoke-Ssh {
     $a = [System.Collections.Generic.List[string]]::new()
     if ($Tty) { $a.Add('-t') }
     foreach ($o in @($Target.SshOptions)) { if ($o) { $a.Add($o) } }
+    # A frozen host or a firewall that drops packets would hang the run; give up connecting after 15 s unless the
+    # target's SshOptions set their own ConnectTimeout (ssh uses the first value given).
+    if (-not (@($Target.SshOptions) -match 'ConnectTimeout')) { $a.Add('-o'); $a.Add('ConnectTimeout=15') }
     $a.Add($Target.Ssh)
     $a.Add($Command)
     Write-Host ("ssh " + ($a -join ' ')) -ForegroundColor DarkGray
