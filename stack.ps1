@@ -269,7 +269,7 @@ function Invoke-OnTargets {
             $hint = switch ($code) {
                 255 { ' (ssh failed: check the name, port, host key and your key; try: ssh ' + $t.Ssh + ' true)' }
                 127 { ' (pwsh not found on the target: install PowerShell 7 there)' }
-                64 { ' (wrong command form for the target: check Os in targets.psd1)' }
+                64 { ' (the target could not run stack.ps1 as called: check Os and Root in targets.psd1)' }
                 default { '' }
             }
             Write-Warning "[$n] exit $code$hint"
