@@ -354,7 +354,7 @@ function Test-StackHealth {
     $unset = @([regex]::Matches($url, '\{([A-Z0-9_]+)\}') | ForEach-Object { $_.Groups[1].Value })
     if ($unset.Count) {
         $runEnv = (Get-StackDirs -Stack $Entry.Key -Root $Root).RunEnv
-        Write-Host "  health check skipped: $($unset -join ', ') unset (set in $runEnv)" -ForegroundColor Yellow
+        Write-Host "  [WARN] health check skipped: $($unset -join ', ') unset (set in $runEnv)" -ForegroundColor Yellow
         return $true
     }
     # A bind-all address (0.0.0.0, [::]) is where a port listens, not an address to call: check it on localhost.
@@ -367,10 +367,10 @@ function Test-StackHealth {
         # Both labels: a service name alone can match another project's container.
         $project = if ($Entry.ComposeProject) { $Entry.ComposeProject } else { $Entry.Key }
         $c = & docker ps --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$svc" --format '{{.Names}}' 2>$null | Select-Object -First 1
-        if (-not $c) { Write-Host "  health: no running container for service $svc" -ForegroundColor Red; return $false }
+        if (-not $c) { Write-Host "  [FAIL] health: no running container for service $svc" -ForegroundColor Red; return $false }
         $code = (& docker exec $c curl -ksS -o /dev/null -m 8 -w '%{http_code}' $url 2>$null)
         $ok = $LASTEXITCODE -eq 0 -and [int]"0$code" -gt 0 -and [int]$code -lt 500
-        Write-Host ("  health {0} (in {1}) -> {2}" -f $url, $c, $code) -ForegroundColor ($(if ($ok) { 'Green' } else { 'Red' }))
+        Write-Host ("  {3} health {0} (in {1}) -> {2}" -f $url, $c, $code, $(if ($ok) { '[OK  ]' } else { '[FAIL]' })) -ForegroundColor ($(if ($ok) { 'Green' } else { 'Red' }))
         return $ok
     }
     # Name the address the URL's host resolved to: on a host taking over a stack, a public name still reaches the old
@@ -393,12 +393,12 @@ function Test-StackHealth {
     }
     catch { $why = $_.Exception.Message }   # refused, DNS, timeout: terminating whatever -ErrorAction says
     if (-not $r) {
-        Write-Host "  health $url -> $why" -ForegroundColor Red
+        Write-Host "  [FAIL] health $url -> $why" -ForegroundColor Red
         return $false
     }
     $ok = $r.StatusCode -lt 500
     $loc = if ($r.StatusCode -ge 300 -and $r.StatusCode -lt 400 -and $r.Headers.Location) { " ($($r.Headers.Location))" } else { '' }
-    Write-Host ("  health {0}{1} -> {2}{3}" -f $url, $via, $r.StatusCode, $loc) -ForegroundColor ($(if ($ok) { 'Green' } else { 'Red' }))
+    Write-Host ("  {4} health {0}{1} -> {2}{3}" -f $url, $via, $r.StatusCode, $loc, $(if ($ok) { '[OK  ]' } else { '[FAIL]' })) -ForegroundColor ($(if ($ok) { 'Green' } else { 'Red' }))
     return $ok
 }
 
