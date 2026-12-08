@@ -146,6 +146,30 @@ function Set-EnvFileDefault {
     }
 }
 
+function Set-ShellBlock {
+    <#
+      Write Lines between '# >>> nornir docker host' / '# <<< nornir docker host' markers in a shell rc file,
+      replacing an earlier block (and the old unmarked '# nornir docker host (Initialize-DockerHost.ps1)' block).
+    #>
+    param([string]$Path, [string[]]$Lines)
+    $begin = '# >>> nornir docker host (Initialize-DockerHost.ps1) >>>'
+    $end = '# <<< nornir docker host <<<'
+    $old = if (Test-Path -LiteralPath $Path) { @(Get-Content -LiteralPath $Path) } else { @() }
+    $keep = [System.Collections.Generic.List[string]]::new()
+    $skip = $null
+    foreach ($l in $old) {
+        if ($l -eq $begin) { $skip = 'marked'; continue }
+        if ($skip -eq 'marked') { if ($l -eq $end) { $skip = $null }; continue }
+        if ($l -eq '# nornir docker host (Initialize-DockerHost.ps1)') { $skip = 'old'; continue }
+        if ($skip -eq 'old' -and $l -match '^(export (NORNIR_|DEPLOY_|VIKING_)|alias stack=)') { continue }
+        $skip = $null
+        $keep.Add($l)
+    }
+    $keep.Add($begin); foreach ($l in $Lines) { $keep.Add($l) }; $keep.Add($end)
+    Set-Content -LiteralPath $Path -Value $keep -Encoding utf8NoBOM
+    Write-Host "  wrote nornir docker host block in $Path"
+}
+
 function Write-ForwardingLauncher {
     <#
     .SYNOPSIS
@@ -306,16 +330,12 @@ if ($SetUserEnv) {
         Write-Host "  set user env $($userEnv.Keys -join ', ') (new shells)"
     }
     else {
-        $profileFile = Join-Path $HOME '.profile'
-        $block = @('# nornir docker host (Initialize-DockerHost.ps1)') +
-            @($userEnv.Keys | ForEach-Object { "export $_='$($userEnv[$_])'" }) +
-            @("alias stack='pwsh -NoLogo -NoProfile -File $($layout.Root)/stack.ps1'")
-        $existing = if (Test-Path $profileFile) { Get-Content $profileFile -Raw } else { '' }
-        if ($existing -notmatch 'Initialize-DockerHost\.ps1') {
-            Add-Content -LiteralPath $profileFile -Value ($block -join "`n")
-            Write-Host "  appended exports + 'stack' alias to $profileFile (re-login)"
-        }
-        else { Write-Host "  $profileFile already configured" }
+        # Exports in ~/.profile (login shells, ssh); the alias in ~/.bashrc (every interactive bash). Each block sits
+        # between markers and is replaced on every run, so a new -Root or checkout updates it.
+        $exports = @($userEnv.Keys | ForEach-Object { "export $_='$($userEnv[$_])'" })
+        Set-ShellBlock -Path (Join-Path $HOME '.profile') -Lines $exports
+        Set-ShellBlock -Path (Join-Path $HOME '.bashrc') -Lines @("alias stack='pwsh -NoLogo -NoProfile -File $($layout.Root)/stack.ps1'")
+        Write-Host '  open a new terminal (or re-login) to pick them up'
     }
 }
 $env:NORNIR_DOCKER_USER_ROOT = $layout.Root
@@ -324,18 +344,21 @@ if ($NornirRepoRoot) { $env:NORNIR_REPO_ROOT_HOST = $NornirRepoRoot }
 if ($VikingRepoRoot) { $env:VIKING_REPO_ROOT_HOST = $VikingRepoRoot }
 
 Write-Host ''
+# Full path: -SetUserEnv puts no folder on PATH (Windows) and the alias needs a new shell (Linux).
+$stackCmd = Join-DockerHostPath $layout.Root 'stack.ps1'
 Write-Host 'Next:' -ForegroundColor Cyan
 if ($operator) {
     Write-Host "  1. Edit $($layout.Targets) (each target's Ssh, Root, Stacks, Repos)"
-    Write-Host "  2. stack.ps1 doctor     then     stack.ps1 doctor -Target all"
+    Write-Host "  2. $stackCmd doctor     then     $stackCmd doctor -Target all"
 }
 else {
 Write-Host "  1. Edit $($layout.HostEnv) (VIKING_DOMAIN, TLS_MODE, TLS_EMAIL, ...)"
-Write-Host "  2. Edit each Run/<stack>/<stack>.run.env; generate secrets: stack.ps1 secrets new <stack>"
+Write-Host "  2. Edit each Run/<stack>/<stack>.run.env; generate secrets: $stackCmd secrets new <stack>"
 if ($Stacks -contains 'viking-annotation') {
     Write-Host "     viking-annotation's VIKING_ANNOTATION_CLIENT_SECRET is a copy of viking-identity's IDENTITY_SERVER_API_SECRET (host secrets.env); don't generate a new one"
 }
-Write-Host "  3. stack.ps1 doctor     then     stack.ps1 all up   (starts $($Stacks -join ', ') in that order)"
+Write-Host "  3. $stackCmd doctor     then     $stackCmd all up   (starts $($Stacks -join ', ') in that order)"
+Write-Host "     doctor reports FAIL until the secrets, the certificate and the source checkouts exist (see the docs page below)"
 }
 $docsPage = if ($operator) { 'set-up-a-new-operator-machine' } else { 'set-up-server-hosts' }
 Write-Host "  Docs: https://connectomes.pitt.edu/how-to/$docsPage.html"
