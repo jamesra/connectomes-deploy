@@ -1310,6 +1310,21 @@ if ($StackActions -contains $Stack -and $Action -and ($script:Registry.Contains(
     $Stack, $Action = $Action, $Stack
 }
 
+# `exec -- <cmd>` (and remote forwarding, which adds `--`): the separator reaches $Rest literally; drop it.
+if ($Rest.Count -and $Rest[0] -eq '--') { $Rest = @($Rest | Select-Object -Skip 1) }
+
+# Unknown options land in $Rest (ValueFromRemainingArguments) and used to be forwarded or ignored, so
+# `up -Target web -WhatIf` ran a real deploy. Refuse before anything runs (-Sync, remote, local).
+$common = @($Rest | Where-Object { "$_" -match '^-(WhatIf|Confirm|wi|cf)(:.*)?$' })
+if ($common.Count) {
+    throw "stack.ps1 has no $($common[0]): nothing was run. To see what a stack would change, use '<stack> config -Render' (or 'up -WhatIf' once q001159 is decided)."
+}
+$restEntry = $script:Registry[$Stack]
+$restActs = @('exec', 'model', 'deploy')
+if ($Rest.Count -and $restEntry -and $restEntry.Engine -eq 'compose' -and $Action -notin $restActs) {
+    throw "Unexpected arguments for '$Stack $(if ($Action) { $Action } else { 'status' })': $($Rest -join ' '). Nothing was run. Only exec, model and deploy take extra arguments; options are -Name value (see Get-Help stack.ps1)."
+}
+
 # Remote dispatch (tunnel is local-side ssh; certs push runs here and reaches out itself).
 # -Root names a layout on this machine; the remote side uses its own (targets.psd1 Root), so the pair silently checked
 # the remote host's live files. Refuse it rather than guess which one was meant.
