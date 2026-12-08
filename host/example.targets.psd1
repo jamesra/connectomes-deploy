@@ -5,7 +5,7 @@
 @{
     Targets = @{
         compute = @{
-            Ssh        = 'deploy@compute.connectomes.pitt.edu'   # REQUIRED user@host, or a Host alias from ~/.ssh/config
+            Ssh        = 'deploy@compute-host.example.edu'       # REQUIRED user@host, or a Host alias from ~/.ssh/config
             SshOptions = @()                                      # OPTIONAL e.g. @('-p', '2222') or @('-J', 'jump.example.edu')
             Os         = 'linux'                                  # linux | windows
             Root       = '/srv/docker'                            # that host's NORNIR_DOCKER_USER_ROOT
@@ -27,7 +27,7 @@
                                                                   # Default: the files keep their own mode.
         }
         web = @{
-            Ssh        = 'deploy@web.connectomes.pitt.edu'
+            Ssh        = 'deploy@web-host.example.edu'
             SshOptions = @()
             Os         = 'linux'
             Root       = '/srv/docker'
