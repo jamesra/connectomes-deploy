@@ -233,6 +233,9 @@ Done. Log out and back in (docker group), then as $DEPLOY_USER:
   git clone --recurse-submodules https://github.com/jamesra/nornir.git $SRC_ROOT/nornir     # compute host
   git clone -b dev https://github.com/jamesra/Viking.git $SRC_ROOT/Viking                  # Viking hosts (master has only LICENSE)
   git -C $SRC_ROOT/Viking submodule update --init gRPC_Protos     # only this one; the others are not needed
+  git clone --recurse-submodules https://github.com/jamesra/Sam2SegmentationTrainer.git $SRC_ROOT/Sam2Trainer   # compute host (viking-segmentation)
   pwsh $DEPLOY_ROOT/Initialize-DockerHost.ps1 -Root $LAYOUT_ROOT -Role <compute|web> -NornirRepoRoot $SRC_ROOT/nornir -VikingRepoRoot $SRC_ROOT/Viking -SetUserEnv
   (web host: omit -NornirRepoRoot)
+  compute host, then: sed -i 's|^SAM2TRAINER_REPO_ROOT_HOST=\$|SAM2TRAINER_REPO_ROOT_HOST=$SRC_ROOT/Sam2Trainer|' $LAYOUT_ROOT/Run/_host/host.env
+  and run the Initialize-DockerHost line again (it registers viking-segmentation from that checkout)
 EOF
