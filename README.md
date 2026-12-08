@@ -40,7 +40,8 @@ stack all up
 Ubuntu: `echo 'export PATH="$PATH:/srv/connectomes-deploy/scripts"' >> ~/.profile`, then `stack.sh doctor`. For the plain
 names, link them: `ln -s /srv/connectomes-deploy/scripts/stack.sh ~/bin/stack` (the `.sh` files are executable and
 follow symlinks). Windows: add `D:\src\git\connectomes-deploy\scripts` to `PATH`; PowerShell then runs `stack` and
-`segmentation-model` directly. `Initialize-DockerHost.ps1` also adds a `stack` alias for you with `-SetUserEnv`.
+`segmentation-model` directly. On Ubuntu, `Initialize-DockerHost.ps1 -SetUserEnv` also adds a `stack` alias to
+`~/.profile`; on Windows it only sets the user environment variables, so use the `PATH` entry above.
 
 ## Layout
 

@@ -94,6 +94,11 @@ $hostTemplates = Join-Path $DeployRoot 'host'
 $isWin = Test-NornirWindowsHost
 if (-not $Stacks.Count) { $Stacks = $RolePresets[$Role] }
 $Stacks = @($Stacks -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+# Viking stacks (all but viking-segmentation, which comes from Sam2Trainer) are registered in the Viking checkout.
+$needViking = @($Stacks | Where-Object { $_ -like 'viking-*' -and $_ -ne 'viking-segmentation' })
+if ($needViking.Count -and -not $VikingRepoRoot) {
+    throw "$($needViking -join ', ') need a Viking checkout on branch dev: pass -VikingRepoRoot <path> (or set VIKING_REPO_ROOT_HOST in host.env). Nothing was written."
+}
 
 Write-Host "Docker host layout: $($layout.Root)   (role: $Role; stacks: $($Stacks -join ', '))" -ForegroundColor Cyan
 
@@ -209,7 +214,13 @@ foreach ($s in $Stacks) {
 }
 
 Write-Host 'Host files:'
+$newHostEnv = -not (Test-Path -LiteralPath $layout.HostEnv)
 Copy-IfMissing (Join-Path $hostTemplates 'example.host.env') $layout.HostEnv
+# A compute host receives the web host's certificate (certs push), so a fresh compute host.env starts in manual mode.
+if ($newHostEnv -and $Role -eq 'compute') {
+    (Get-Content -LiteralPath $layout.HostEnv) -replace '^TLS_MODE=.*$', 'TLS_MODE=manual' | Set-Content -LiteralPath $layout.HostEnv -Encoding utf8
+    Write-Host '  set      TLS_MODE=manual in host.env (compute receives the web host certificate)'
+}
 Copy-IfMissing (Join-Path $hostTemplates 'example.host.secrets.env') $layout.HostSecretsEnv -Private
 Set-EnvFileDefault $layout.HostEnv 'NORNIR_DOCKER_USER_ROOT' $layout.Root
 Set-EnvFileDefault $layout.HostEnv 'DEPLOY_REPO_ROOT_HOST' $DeployRoot -AppendIfMissing   # host.env from nornir-docker/deploy lacks it
@@ -241,7 +252,7 @@ Write-Host 'Stack files:'
 foreach ($s in $Stacks) {
     $e = $registry[$s]
     if (-not $e) {
-        Write-Warning "  stack '$s' not in any registry (Viking stacks need -VikingRepoRoot <Viking checkout on branch dev>)"
+        Write-Warning "  stack '$s' not in any registry: the checkout that registers it is not set in host.env"
         Write-Host (Get-StackRegistryHelp -Key $s) -ForegroundColor Yellow
         continue
     }
