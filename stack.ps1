@@ -336,6 +336,14 @@ function Test-StackHealth {
     param([hashtable]$Entry, [hashtable]$EnvMap)
     if (-not $Entry.HealthUrl) { return $true }
     $url = Expand-StackTemplate -Text $Entry.HealthUrl -Env $EnvMap
+    $unset = @([regex]::Matches($url, '\{([A-Za-z0-9_]+)\}') | ForEach-Object { $_.Groups[1].Value })
+    if ($unset.Count) {
+        $runEnv = (Get-StackDirs -Stack $Entry.Key -Root $Root).RunEnv
+        Write-Host "  health check skipped: $($unset -join ', ') unset (set in $runEnv)" -ForegroundColor Yellow
+        return $true
+    }
+    # A bind-all address (0.0.0.0, [::]) is where a port listens, not an address to call: check it on localhost.
+    $url = $url -replace '^(\w+://)(0\.0\.0\.0|\[::\])(?=[:/]|$)', '${1}127.0.0.1'
     # STACK_HEALTH_EXEC_SERVICE (run env, optional): check the URL from inside that compose service's container, for
     # stacks whose ports the host cannot reach (a macvlan overlay moves the gateway endpoint, and Docker then drops
     # the host port publish).
