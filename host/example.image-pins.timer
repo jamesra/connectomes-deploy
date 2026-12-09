@@ -1,0 +1,14 @@
+# Weekly run of image-pins.service. Copy to /etc/systemd/system/image-pins.timer, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now image-pins.timer
+[Unit]
+Description=Weekly image digest pin update
+
+[Timer]
+# Monday 05:00 host time, before the working day.
+OnCalendar=Mon *-*-* 05:00:00
+RandomizedDelaySec=30min
+# Run a missed week at the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
