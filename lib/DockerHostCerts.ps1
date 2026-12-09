@@ -346,7 +346,7 @@ keygid="__KEYGID__"
 backup="__BACKUP__"
 uid="$(id -u)"; gid="$(id -g)"
 mkdir -p "$dest" 2>/dev/null || true
-docker run --rm -v "$stage":/in:ro -v "$dest":/c alpine:3.20 sh -euc '
+docker run --rm -v "$stage":/in:ro -v "$dest":/c alpine:3.24 sh -euc '
   order="cert.pem chain.pem cert.pfx .renewed-at privkey.pem fullchain.pem"
   if [ -n "$4" ] && [ -f /c/fullchain.pem ]; then
     mkdir -p "/c/$4"
