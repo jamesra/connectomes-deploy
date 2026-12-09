@@ -656,17 +656,27 @@ function Save-StackConsoleLog {
       Save the stack's container console logs to Logs/<stack>/ before an action that removes the containers
       (restart and rebuild recreate them, down removes them), so the log of the run being replaced survives.
       Keeps the newest 20 such files per stack. Does nothing when the stack has no containers.
+      A stack may chown its log folder to a container user (viking-identity's init does), so when Logs/<stack>/ is not
+      writable the file goes to Logs/<stack>-console/; if that fails too, it warns and the action goes on.
     #>
     param([string[]]$Base, [string]$Dir, [string]$Stack, [string]$Act)
     if (-not $Dir) { return }
     $ids = @(& docker @Base ps -a -q 2>$null)
     if (-not $ids.Count) { return }
-    New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-    $file = Join-Path $Dir ('{0}-before-{1}-{2:yyyyMMdd-HHmmss}.log' -f $Stack, $Act, (Get-Date))
-    & docker @Base logs --no-color --timestamps 2>&1 | Out-File -LiteralPath $file -Encoding utf8
-    Write-Host "  saved console logs to $file" -ForegroundColor DarkGray
-    Get-ChildItem -LiteralPath $Dir -Filter "$Stack-before-*.log" | Sort-Object LastWriteTime -Descending |
-        Select-Object -Skip 20 | Remove-Item -Force
+    $name = '{0}-before-{1}-{2:yyyyMMdd-HHmmss}.log' -f $Stack, $Act, (Get-Date)
+    foreach ($d in @($Dir, (Join-Path (Split-Path -Parent $Dir) "$Stack-console"))) {
+        try {
+            New-Item -ItemType Directory -Force -Path $d -ErrorAction Stop | Out-Null
+            $file = Join-Path $d $name
+            & docker @Base logs --no-color --timestamps 2>&1 | Out-File -LiteralPath $file -Encoding utf8 -ErrorAction Stop
+            Write-Host "  saved console logs to $file" -ForegroundColor DarkGray
+            Get-ChildItem -LiteralPath $d -Filter "$Stack-before-*.log" | Sort-Object LastWriteTime -Descending |
+                Select-Object -Skip 20 | Remove-Item -Force -ErrorAction SilentlyContinue
+            return
+        }
+        catch { Write-Host "  [WARN] cannot save console logs in ${d}: $($_.Exception.Message)" -ForegroundColor Yellow }
+    }
+    Write-Host '  [WARN] console logs not saved; continuing' -ForegroundColor Yellow
 }
 
 function Invoke-PwshScript {
