@@ -94,7 +94,7 @@ function Set-RunEnvValue {
     $rx = "(?m)^[ \t]*$([regex]::Escape($Variable))[ \t]*=.*?(?=\r?$)"
     if ([regex]::IsMatch($Text, $rx)) { return [regex]::Replace($Text, $rx, "$Variable=$Value", 1) }
     if ($Text.Length -and -not $Text.EndsWith("`n")) { $Text += $nl }
-    return "$Text# Pinned by scripts/Update-ImagePins.ps1$nl$Variable=$Value$nl"
+    return "$Text# Pinned by release/Update-ImagePins.ps1$nl$Variable=$Value$nl"
 }
 
 function Wait-StackHealthy {
