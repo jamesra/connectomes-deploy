@@ -1,0 +1,19 @@
+# Pins third-party image tags to their current digest and redeploys the stacks whose pin changed
+# (release/Update-ImagePins.ps1). Copy to /etc/systemd/system/image-pins.service, fill in the REQUIRED values,
+# then install the timer (example.image-pins.timer).
+[Unit]
+Description=Pin third-party image digests in the run envs and redeploy changed stacks
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# REQUIRED  The host user that runs stack.ps1 and owns the host's Claude session (docker group; claude logged in).
+User=REQUIRED
+# REQUIRED  NORNIR_DOCKER_USER_ROOT if not /srv/docker.
+Environment=NORNIR_DOCKER_USER_ROOT=/srv/docker
+# REQUIRED  The checkout path, -Notify session and the -Pin list: <stack>:<VARIABLE>=<repo>:<tag>, comma-separated.
+ExecStart=/usr/bin/pwsh -NoLogo -NoProfile -File /srv/docker/connectomes-deploy/release/Update-ImagePins.ps1 -Notify REQUIRED -Pin viking-proxy:PROXY_NGINX_TAG=nginx:stable
+# Applies the new digests (pull, up, health check; on failure rollback and a notice). Add -CheckOnly to only
+# report moved tags to -Notify.
+TimeoutStartSec=30min
