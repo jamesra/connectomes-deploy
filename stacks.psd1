@@ -55,5 +55,21 @@
             Ports          = @(1883, 80)
             Os             = @('linux', 'windows')
         }
+        'capture-watcher' = @{
+            Engine       = 'compose'
+            Description  = 'Capture watcher: new TEM captures in /dropbox/TEMXcopy -> Viking volumes (imports run in nornir-build via the host runner)'
+            RepoRootVar  = 'NORNIR_REPO_ROOT_HOST'
+            ComposeFiles = @('nornir-docker/capture-watcher/deploy/compose.yaml')
+            Profiles     = @()
+            Example      = 'stacks/capture-watcher/example.capture-watcher.run.env'
+            Required     = @()
+            # VIKING_CAPTURE_WATCHER_CLIENT_SECRET lives in Run/capture-watcher/secrets/secrets.env (no secret files).
+            Secrets      = @()
+            # No HTTP endpoint: it polls the drop folder and talks to Identity and MQTT.
+            HealthUrl    = ''
+            Images       = @('capture-watcher:latest')
+            Ports        = @()
+            Os           = @('linux')
+        }
     }
 }
