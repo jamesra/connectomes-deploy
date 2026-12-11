@@ -79,6 +79,11 @@
   names look secret (SECRET, TOKEN, PASSWORD, KEY, PWD) and passwords inside connection strings are replaced by
   <set> or <empty>.
 
+.PARAMETER WhatIf
+  `up` on compose stacks only: show what `up` would create, recreate or start (`docker compose up -d --dry-run` with
+  the stack's own environment) and change nothing: no folders, no network, no containers, no health check. Not
+  allowed with -Sync (it would pull on the target); other actions and script or IIS stacks refuse it.
+
 .PARAMETER Force
   prune: actually delete. certs manual: overwrite even if the existing cert is newer. model: passed on to the
   stack's model script (viking-segmentation: allow a change that re-issues the certificate).
@@ -145,6 +150,7 @@ param(
     [string]$Since = '',
     [string]$Until = '',
     [switch]$Render,
+    [switch]$WhatIf,
     [Parameter(Position = 2, ValueFromRemainingArguments = $true)][string[]]$Rest = @()
 )
 
@@ -180,6 +186,7 @@ function Get-ForwardedArgs {
     if ($Follow) { $out.Add('-Follow') }
     if ($Force) { $out.Add('-Force') }
     if ($Render) { $out.Add('-Render') }
+    if ($WhatIf) { $out.Add('-WhatIf') }
     if ($Rest.Count) { $out.Add('--'); foreach ($r in $Rest) { $out.Add($r) } }
     return , $out.ToArray()
 }
@@ -589,9 +596,12 @@ function Invoke-ComposeStack {
     }
     # `build` needs no run-time secrets, so a dev box can build images for publishing without them.
     if (@('up', 'rebuild', 'restart', 'config') -contains $Act) { Assert-StackReady -Entry $Entry -EnvMap $envMap }
-    Initialize-StackDirs -Entry $Entry
-    if (@('up', 'rebuild', 'restart') -contains $Act) { Confirm-BackendNetwork -EnvMap $envMap }
-    $base = Get-StackComposeBaseArgs -Entry $Entry -ExtraProfiles $Profile -Root $Root -EnvMap $envMap
+    # -WhatIf (up only) changes nothing: no folders, no network.
+    if (-not $WhatIf) {
+        Initialize-StackDirs -Entry $Entry
+        if (@('up', 'rebuild', 'restart') -contains $Act) { Confirm-BackendNetwork -EnvMap $envMap }
+    }
+    $base =Get-StackComposeBaseArgs -Entry $Entry -ExtraProfiles $Profile -Root $Root -EnvMap $envMap
     $svc = if ($Service) { $Service } elseif ($Entry.DefaultService) { $Entry.DefaultService } else { '' }
     if (-not $svc -and @('exec', 'shell') -contains $Act) {
         # No -Service and no DefaultService: a single-service stack is unambiguous; otherwise name the choices.
@@ -605,7 +615,7 @@ function Invoke-ComposeStack {
     # judge the rest of the stack), e.g. recreating a sidecar after its bind-mounted script changed.
     $one = if ($Service) { @('--no-deps', $Service) } else { @('--remove-orphans') }
     $runs = @(switch ($Act) {
-        'up' { , (@('up', '-d') + $one) }
+        'up' { , (@('up', '-d') + $(if ($WhatIf) { @('--dry-run') } else { @() }) + $one) }
         # down -Service removes only that service's container; plain down takes the whole stack down.
         'down' { if ($Service) { @(@('stop', $Service), @('rm', '-f', $Service)) } else { , @('down') } }
         'restart' { , (@('up', '-d', '--force-recreate') + $one) }
@@ -644,7 +654,8 @@ function Invoke-ComposeStack {
         $code = $script:lastCode
     }
     finally { Pop-Location }
-    if ($code -eq 0 -and @('up', 'restart', 'rebuild', 'status') -contains $Act -and $Entry.HealthUrl) {
+    if ($WhatIf) { Write-Host "  preview only: nothing was created, recreated or started." -ForegroundColor DarkGray }
+    elseif ($code -eq 0 -and @('up', 'restart', 'rebuild', 'status') -contains $Act -and $Entry.HealthUrl) {
         if ($Act -ne 'status') { Start-Sleep -Seconds 3 }
         $null = Test-StackHealth -Entry $Entry -EnvMap $envMap
     }
@@ -772,6 +783,9 @@ function Invoke-Stack {
     param([string]$Key, [string]$Act)
     $e = Get-Entry $Key
     Write-Host "---- $Key : $Act ----" -ForegroundColor Cyan
+    if ($WhatIf -and $e.Engine -ne 'compose') {
+        throw "-WhatIf previews compose stacks only; $Key is a $($e.Engine) stack. Nothing was run."
+    }
     switch ($e.Engine) {
         'compose' { Invoke-ComposeStack -Entry $e -Act $Act; return }
         'script' { Invoke-ScriptStack -Entry $e -Act $Act; return }
@@ -1375,10 +1389,18 @@ if ($StackActions -contains $Stack -and $Action -and ($script:Registry.Contains(
 if ($Rest.Count -and $Rest[0] -eq '--') { $Rest = @($Rest | Select-Object -Skip 1) }
 
 # Unknown options land in $Rest (ValueFromRemainingArguments) and used to be forwarded or ignored, so
-# `up -Target web -WhatIf` ran a real deploy. Refuse before anything runs (-Sync, remote, local).
-$common = @($Rest | Where-Object { "$_" -match '^-(WhatIf|Confirm|wi|cf)(:.*)?$' })
+# `up -Target web -Confirm` ran a real deploy. Refuse before anything runs (-Sync, remote, local).
+# -WhatIf is a real switch now (up on compose stacks), so it no longer lands here.
+$common = @($Rest | Where-Object { "$_" -match '^-(Confirm|cf)(:.*)?$' })
 if ($common.Count) {
-    throw "stack.ps1 has no $($common[0]): nothing was run. To see what a stack would change, use '<stack> config -Render'."
+    throw "stack.ps1 has no $($common[0]): nothing was run. To see what a stack would change, use '<stack> up -WhatIf'."
+}
+if ($WhatIf) {
+    $whatIfAct = if ($Action) { $Action } else { 'status' }
+    if ($ToolVerbs -contains $Stack -or $whatIfAct -ne 'up') {
+        throw "-WhatIf previews 'up' only: stack.ps1 <stack> up -WhatIf. Nothing was run."
+    }
+    if ($Sync) { throw "-WhatIf and -Sync together: -Sync would pull on the target. Drop -Sync (preview what is checked out now), or sync first. Nothing was run." }
 }
 $restEntry = $script:Registry[$Stack]
 $restActs = @('exec', 'model', 'deploy')
