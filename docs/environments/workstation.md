@@ -8,7 +8,7 @@ Windows host.
 | Name | Value |
 |------|-------|
 | `$SITE` | `D:\src\git\connectomes-docs` (branch `main`) |
-| `$LOOP_ROOT` | `D:\src\git\Docs Automatic Improvement Reports` (outside every repo; venv and `STEERING.md`) |
+| `$LOOP_ROOT` | `D:\src\git\Docs Automatic Improvement Reports` (outside every repo; the loop venv) |
 | `$PY` | `$LOOP_ROOT\.venv\Scripts\python.exe` (venv from `$SITE\requirements.txt`) |
 | `$MEDIA` | `D:\Docker\Data\connectomes-docs\media\` (working copies; the GitHub Release is authoritative) |
 | `$EDGE` | `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` (headless screenshots) |
