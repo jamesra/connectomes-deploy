@@ -18,8 +18,8 @@ Read before editing:
   `operate-build-host` ([.cursor/skills/operate-build-host/SKILL.md](.cursor/skills/operate-build-host/SKILL.md)).
 - Agent habits on a build host (tmux jobs and watchers, image installs shared between sessions, GPU sharing, pipeline
   output checks): skill `build-host-agent-ops` ([.cursor/skills/build-host-agent-ops/SKILL.md](.cursor/skills/build-host-agent-ops/SKILL.md)).
-- Operating the web host HypV1 (Pitt load balancer, testing proxied names, key permissions, CertiNext, image updates):
-  skill `operate-web-host` ([.cursor/skills/operate-web-host/SKILL.md](.cursor/skills/operate-web-host/SKILL.md)).
+- Operating the production Docker host (purpose, restart window, limits; addresses and names are in the private
+  environment map): skill `operate-web-host` ([.cursor/skills/operate-web-host/SKILL.md](.cursor/skills/operate-web-host/SKILL.md)).
 
 Essentials:
 
