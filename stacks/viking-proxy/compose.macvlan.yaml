@@ -6,9 +6,9 @@
 #   STACK_COMPOSE_OVERLAYS=stacks/viking-proxy/compose.macvlan.yaml
 #   PROXY_LAN_PARENT=external.1811   host NIC, or <nic>.<vlan id>: Docker creates the 802.1Q
 #                                         sub-interface when the name has a dot and it is missing
-#   PROXY_LAN_SUBNET=<internal-ip>/27
-#   PROXY_LAN_GATEWAY=<internal-ip>
-#   PROXY_LAN_IP                          the IP IT reserved (connectomes.pitt.edu: <internal-ip>)
+#   PROXY_LAN_SUBNET=<lan-subnet>
+#   PROXY_LAN_GATEWAY=<lan-gateway>
+#   PROXY_LAN_IP                          the IP IT reserved (connectomes.pitt.edu: <proxy-ip>)
 #   PROXY_LAN_MAC                     locally administered (02:..., not 02:42:...), the MAC IT registered
 #   STACK_HEALTH_EXEC_SERVICE=viking-proxy  health check from inside the container (the host has no port)
 #

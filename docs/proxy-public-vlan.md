@@ -1,8 +1,8 @@
 # viking-proxy on the public VLAN
 
 Give `viking-proxy` its own MAC address and IP on the public-facing VLAN while the host stays on its own VLAN.
-At Pitt the public VLAN is 1811 (<internal-ip>/27): `connectomes.pitt.edu` is the proxy at <internal-ip>, and the
-segmentation server is at <internal-ip> (`docs/segmentation-host.md`). Linux hosts only.
+At Pitt the public VLAN is 1811 (<lan-subnet>): `connectomes.pitt.edu` is the proxy at <proxy-ip>, and the
+segmentation server is at <segmentation-ip> (`docs/segmentation-host.md`). Linux hosts only.
 
 What you end up with:
 
@@ -23,7 +23,7 @@ At Pitt (2026-11-18) the public VLAN is already trunked to the hosts' ports and 
 2. A second MAC allowed on those ports (port security), if port security is on: `<MAC>`, locally administered
    (`02:...`, not `02:42:...`).
 3. Inbound TCP 80 and 443 from the internet to `<IP>` (or the public NAT for it). Upstreams on the same VLAN
-   (segmentation `<internal-ip>:443`) need no extra rule.
+   (segmentation `<segmentation-ip>:443`) need no extra rule.
 4. Public DNS for the proxy names (`connectomes.pitt.edu`, `segmentation.connectomes.pitt.edu`) to `<IP>`'s public
    address.
 
@@ -34,9 +34,9 @@ In `Run/viking-proxy/viking-proxy.run.env`:
 ```
 STACK_COMPOSE_OVERLAYS=stacks/viking-proxy/compose.macvlan.yaml
 PROXY_LAN_PARENT=external.1811
-PROXY_LAN_SUBNET=<internal-ip>/27
-PROXY_LAN_GATEWAY=<internal-ip>
-PROXY_LAN_IP=<internal-ip>
+PROXY_LAN_SUBNET=<lan-subnet>
+PROXY_LAN_GATEWAY=<lan-gateway>
+PROXY_LAN_IP=<proxy-ip>
 PROXY_LAN_MAC=<MAC>
 STACK_HEALTH_EXEC_SERVICE=viking-proxy
 ```
@@ -54,7 +54,7 @@ stack viking-proxy status
 
 Check:
 
-- From another machine on the VLAN: `curl -kI https://<internal-ip>/` answers. The host itself cannot reach a
+- From another machine on the VLAN: `curl -kI https://<proxy-ip>/` answers. The host itself cannot reach a
   macvlan IP, so don't test from it.
 - `stack doctor` probes each upstream from inside the proxy container once the overlay is on; every upstream
   should be `OK`.
@@ -63,18 +63,18 @@ Check:
 ## Identity on the same VLAN
 
 `stacks/viking-identity/compose.macvlan.yaml` gives `viking-identity` its own IP on the VLAN (HypV1:
-<internal-ip>) by joining the proxy's macvlan network (`viking-proxy_lan`), so start viking-proxy first.
+<identity-ip>) by joining the proxy's macvlan network (`viking-proxy_lan`), so start viking-proxy first.
 
 On HypV1, Pitt's load balancer passes identity.connectomes.pitt.edu (136.142.34.98) straight through to
-<internal-ip>:443, not through viking-proxy, from its own off-VLAN addresses (<internal-ip>-.138). Identity's
+<identity-ip>:443, not through viking-proxy, from its own off-VLAN addresses (<balancer-source-range>). Identity's
 default route must therefore be the VLAN (the overlay sets `lan` gw_priority 100, bridge 0), or the replies leave
 through the bridge and the load balancer drops the connection. The bridge still carries SQL; identity's ports
-5001/6001 are reached on <internal-ip>, not on the host's address (Docker publishes no host ports when the macvlan
+5001/6001 are reached on <identity-ip>, not on the host's address (Docker publishes no host ports when the macvlan
 is the gateway). In `Run/viking-identity/viking-identity.run.env`:
 
 ```
 STACK_COMPOSE_OVERLAYS=stacks/viking-identity/compose.macvlan.yaml
-IDENTITY_LAN_IP=<internal-ip>
+IDENTITY_LAN_IP=<identity-ip>
 IDENTITY_LAN_MAC=<MAC>
 IDENTITY_LAN_NETWORK=viking-proxy_lan
 ```
