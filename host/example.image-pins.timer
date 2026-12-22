@@ -4,8 +4,9 @@
 Description=Weekly image digest pin update
 
 [Timer]
-# Monday 05:00 host time, before the working day.
-OnCalendar=Mon *-*-* 05:00:00
+# Monday 03:00 America/New_York, inside the host's 02:00-05:00 restart window in both standard and daylight time
+# (systemd takes a zone name, so the hour needs no UTC conversion).
+OnCalendar=Mon *-*-* 03:00:00 America/New_York
 RandomizedDelaySec=30min
 # Run a missed week at the next boot.
 Persistent=true

@@ -47,6 +47,8 @@ param(
     [string]$Notify = '',
     [switch]$DryRun,
     [switch]$CheckOnly,
+    # PROVISIONAL: 180 s covers the observed recreate-and-healthy time (first production run: 53 s in total); a
+    # measured worst case over several runs would settle it.
     [int]$HealthTimeoutSec = 180
 )
 
@@ -117,7 +119,7 @@ function Wait-StackHealthy {
         }
         foreach ($d in $Digests) { if (-not ($seen | Where-Object { $_.EndsWith("@$d") })) { $ok = $false } }
         if ($ok) { Write-PinLog "  [OK  ] $Stack healthy: $($state -join ', ')"; return $true }
-        [Threading.Thread]::Sleep(5000)
+        [Threading.Thread]::Sleep(5000)   # PROVISIONAL: poll interval, small against the 180 s timeout
     }
     Write-PinLog "  [FAIL] $Stack not healthy on the new digests after ${HealthTimeoutSec}s: $($state -join ', ')"
     return $false

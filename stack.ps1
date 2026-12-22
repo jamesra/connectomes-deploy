@@ -137,9 +137,9 @@ param(
     [string[]]$Profile = @(),
     [string]$Service = '',
     [switch]$Follow,
-    [int]$Tail = 200,
+    [int]$Tail = 200,    # PROVISIONAL: default log lines shown; -Tail overrides it
     [switch]$Force,
-    [int]$Days = 14,
+    [int]$Days = 14,     # PROVISIONAL: prune age; the work folders it clears are rebuilt from sources, -Days overrides it
     [string]$Root = '',
     [string]$Cert = '',
     [string]$Key = '',
@@ -376,6 +376,7 @@ function Test-StackHealth {
         $project = if ($Entry.ComposeProject) { $Entry.ComposeProject } else { $Entry.Key }
         $c = & docker ps --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$svc" --format '{{.Names}}' 2>$null | Select-Object -First 1
         if (-not $c) { Write-Host "  [FAIL] health: no running container for service $svc" -ForegroundColor Red; return $false }
+        # PROVISIONAL: 8 s health timeout (here and in Invoke-WebRequest below); a healthy service answers well inside it.
         $code = (& docker exec $c curl -ksS -o /dev/null -m 8 -w '%{http_code}' $url 2>$null)
         $ok = $LASTEXITCODE -eq 0 -and [int]"0$code" -gt 0 -and [int]$code -lt 500
         Write-Host ("  {3} health {0} (in {1}) -> {2}" -f $url, $c, $code, $(if ($ok) { '[OK  ]' } else { '[FAIL]' })) -ForegroundColor ($(if ($ok) { 'Green' } else { 'Red' }))
@@ -656,7 +657,7 @@ function Invoke-ComposeStack {
     finally { Pop-Location }
     if ($WhatIf) { Write-Host "  preview only: nothing was created, recreated or started." -ForegroundColor DarkGray }
     elseif ($code -eq 0 -and @('up', 'restart', 'rebuild', 'status') -contains $Act -and $Entry.HealthUrl) {
-        if ($Act -ne 'status') { Start-Sleep -Seconds 3 }
+        if ($Act -ne 'status') { Start-Sleep -Seconds 3 }   # PROVISIONAL: lets the containers start before the first health probe
         $null = Test-StackHealth -Entry $Entry -EnvMap $envMap
     }
     $script:Rc = $code
@@ -682,7 +683,7 @@ function Save-StackConsoleLog {
             & docker @Base logs --no-color --timestamps 2>&1 | Out-File -LiteralPath $file -Encoding utf8 -ErrorAction Stop
             Write-Host "  saved console logs to $file" -ForegroundColor DarkGray
             Get-ChildItem -LiteralPath $d -Filter "$Stack-before-*.log" | Sort-Object LastWriteTime -Descending |
-                Select-Object -Skip 20 | Remove-Item -Force -ErrorAction SilentlyContinue
+                Select-Object -Skip 20 | Remove-Item -Force -ErrorAction SilentlyContinue   # PROVISIONAL: keep the newest 20 saved logs per stack
             return
         }
         catch { Write-Host "  [WARN] cannot save console logs in ${d}: $($_.Exception.Message)" -ForegroundColor Yellow }
@@ -943,6 +944,7 @@ function Invoke-Doctor {
         foreach ($k in $envMap.Keys) { if ($k -like 'VIKING_UPSTREAM_*' -and $envMap[$k]) { $upstreams.Add($envMap[$k]) } }
         if ($envMap['VIKING_COMPUTE_HOST']) {
             foreach ($k in 'SEGMENTATION', 'SEGMENTATIONDEMO') {
+                # 40443/40444: the Viking server's published ports (set by its compose files).
                 if (-not $envMap["VIKING_UPSTREAM_$k"]) { $upstreams.Add("$($envMap['VIKING_COMPUTE_HOST']):$(if ($k -eq 'SEGMENTATION') { 40443 } else { 40444 })") }
             }
         }
@@ -973,7 +975,7 @@ function Invoke-Doctor {
         foreach ($u in ($upstreams | Select-Object -Unique)) {
             if ($u -notmatch '^(?<h>[^:]+):(?<p>\d+)$') { continue }
             $h = $Matches.h; $p = [int]$Matches.p
-            if ($p -eq 9) { continue }   # 127.0.0.1:9 and the like: a deliberate "refuse" upstream
+            if ($p -eq 9) { continue }   # port 9 (the discard port, RFC 863), as in 127.0.0.1:9: a deliberate "refuse" upstream
             if (-not $probeIn) {
                 if ($h -in 'host.docker.internal', 'localhost') { $h = '127.0.0.1' }
                 elseif ($h -notmatch '[.:]' -and $h -ne '127.0.0.1') {
@@ -983,6 +985,7 @@ function Invoke-Doctor {
                 }
             }
             if ($probeIn) {
+                # PROVISIONAL: 3 s upstream probe (also Wait(3000) below and the "within 3 s" messages): a reachable LAN service answers in milliseconds.
                 & docker exec $probeIn timeout 3 bash -c "exec 3<>/dev/tcp/$h/$p" 2>$null
                 if ($LASTEXITCODE -eq 0) { Write-Check OK "[viking-proxy] upstream $u reachable from $probeIn" }
                 else { Write-Check WARN "[viking-proxy] upstream $u did not answer within 3 s from $probeIn (route or ACL on the proxy's network, or the service is down)" }
